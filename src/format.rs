@@ -9,6 +9,19 @@ pub fn format_bytes(bytes: u64) -> String {
     format!("{} {}", value.round() as u64, UNITS[idx])
 }
 
+pub fn format_rate(bytes_per_sec: f64) -> String {
+    if !bytes_per_sec.is_finite() || bytes_per_sec < 1.0 {
+        return "0 B/s".to_string();
+    }
+    if bytes_per_sec < 1024.0 {
+        format!("{:.0} B/s", bytes_per_sec)
+    } else if bytes_per_sec < 1024.0 * 1024.0 {
+        format!("{:.1} KB/s", bytes_per_sec / 1024.0)
+    } else {
+        format!("{:.2} MB/s", bytes_per_sec / (1024.0 * 1024.0))
+    }
+}
+
 pub fn format_uptime(seconds: u64) -> String {
     let h = seconds / 3600;
     let m = (seconds % 3600) / 60;
