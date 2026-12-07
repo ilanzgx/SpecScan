@@ -162,7 +162,7 @@ static void CollectRecursive(
                 if (cpuVcore is null || nameLower.Contains("vcore") || nameLower.Contains("core (svi2") || nameLower.Contains("core #"))
                     cpuVcore = val;
             }
-            else if (s.SensorType == SensorType.Clock && val > 100 && !nameLower.Contains("bus"))
+            else if (s.SensorType == SensorType.Clock && val > 100 && val <= 9000 && !nameLower.Contains("bus"))
             {
                 cpuClock = cpuClock.HasValue ? Math.Max(cpuClock.Value, val) : val;
             }
@@ -172,13 +172,13 @@ static void CollectRecursive(
             if (s.SensorType == SensorType.Temperature && val > 0 && val < 130 && gpuTemp is null)
                 gpuTemp = val;
             else if (s.SensorType == SensorType.Fan && val >= 0)
-                fans.Add(new FanEntry($"GPU {s.Name}", val));
+                fans.Add(new FanEntry($"GPU {s.Name}", val, FindMatchingControl(hw, s.Name)));
         }
         else
         {
             if (s.SensorType == SensorType.Fan && val >= 0)
             {
-                fans.Add(new FanEntry(s.Name, val));
+                fans.Add(new FanEntry(s.Name, val, FindMatchingControl(hw, s.Name)));
             }
             else if (s.SensorType == SensorType.Temperature && val > 5 && val < 125)
             {
@@ -196,7 +196,23 @@ static void CollectRecursive(
         CollectRecursive(sub, ref cpuTemp, ref cpuPower, ref cpuVcore, ref cpuClock, ref gpuTemp, moboTemps, fans);
 }
 
-record FanEntry(string name, double rpm);
+static double? FindMatchingControl(IHardware hw, string fanName)
+{
+    foreach (var ctrl in hw.Sensors)
+    {
+        if (ctrl.SensorType == SensorType.Control && ctrl.Value is not null && float.IsFinite(ctrl.Value.Value))
+        {
+            if (string.Equals(ctrl.Name, fanName, StringComparison.OrdinalIgnoreCase)
+                || ctrl.Name.Contains(fanName, StringComparison.OrdinalIgnoreCase))
+            {
+                return Math.Clamp(ctrl.Value.Value, 0.0, 100.0);
+            }
+        }
+    }
+    return null;
+}
+
+record FanEntry(string name, double rpm, double? duty_pct);
 record TempEntry(string name, double celsius);
 record SensorPayload(
     long timestamp_unix,

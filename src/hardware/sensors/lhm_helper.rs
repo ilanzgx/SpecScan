@@ -26,6 +26,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 struct HelperFanEntry {
     name: String,
     rpm: f64,
+    #[serde(default)]
+    duty_pct: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -55,7 +57,7 @@ pub struct HelperSample {
     pub cpu_clock_mhz: Option<f64>,
     pub gpu_temp_c: Option<f64>,
     pub mobo_temps: Vec<(String, f64)>,
-    pub fans_rpm: Vec<(String, f64)>,
+    pub fans: Vec<(String, f64, Option<f64>)>,
 }
 
 pub fn is_process_elevated() -> bool {
@@ -242,7 +244,9 @@ impl ElevatedHelperStream {
                             cpu_temp_c: payload.cpu_temp_c.filter(|v| v.is_finite()),
                             cpu_power_w: payload.cpu_power_w.filter(|v| v.is_finite()),
                             cpu_vcore_v: payload.cpu_vcore_v.filter(|v| v.is_finite()),
-                            cpu_clock_mhz: payload.cpu_clock_mhz.filter(|v| v.is_finite()),
+                            cpu_clock_mhz: payload
+                                .cpu_clock_mhz
+                                .and_then(|c| crate::hardware::cpu::sanitize_cpu_clock_mhz(c, 0)),
                             gpu_temp_c: payload.gpu_temp_c.filter(|v| v.is_finite()),
                             mobo_temps: payload
                                 .mobo_temps
@@ -250,11 +254,11 @@ impl ElevatedHelperStream {
                                 .filter(|t| t.celsius.is_finite())
                                 .map(|t| (t.name, t.celsius))
                                 .collect(),
-                            fans_rpm: payload
+                            fans: payload
                                 .fans
                                 .into_iter()
                                 .filter(|f| f.rpm.is_finite() && f.rpm >= 0.0)
-                                .map(|f| (f.name, f.rpm))
+                                .map(|f| (f.name, f.rpm, f.duty_pct.filter(|d| d.is_finite())))
                                 .collect(),
                         };
                         if tx.send(sample).is_err() {

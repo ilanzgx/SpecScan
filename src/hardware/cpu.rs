@@ -56,6 +56,21 @@ pub struct CpuBenchmark {
     pub cores: String,
 }
 
+/// Filters implausible CPU clock spikes (e.g., transient MSR/BusClock glitches > 7.5 GHz
+/// or > 1.35x spec max frequency).
+pub fn sanitize_cpu_clock_mhz(raw_mhz: f64, spec_max_mhz: u64) -> Option<f64> {
+    if !raw_mhz.is_finite() || raw_mhz <= 100.0 || raw_mhz > 7_500.0 {
+        return None;
+    }
+    if spec_max_mhz > 0 {
+        let ceiling = (spec_max_mhz as f64 * 1.35).clamp(2_500.0, 7_500.0);
+        if raw_mhz > ceiling {
+            return None;
+        }
+    }
+    Some(raw_mhz)
+}
+
 /// Decodes SMBIOS/CIM `Win32_Processor.CurrentVoltage`: when bit 7 (`0x80`) is set,
 /// the lower 7 bits represent voltage in tenths of a Volt.
 pub fn decode_wmi_voltage(raw: u16) -> Option<f64> {
@@ -337,6 +352,17 @@ pub fn lookup_cpu_benchmark_from_reader<R: Read>(reader: R, brand: &str) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_sanitize_cpu_clock_rejects_msr_spike() {
+        assert_eq!(sanitize_cpu_clock_mhz(28799.0, 3700), None);
+        assert_eq!(sanitize_cpu_clock_mhz(5650.0, 3500), None);
+        assert_eq!(sanitize_cpu_clock_mhz(28799.0, 0), None);
+        assert_eq!(sanitize_cpu_clock_mhz(50.0, 3700), None);
+        assert_eq!(sanitize_cpu_clock_mhz(f64::NAN, 3700), None);
+        assert_eq!(sanitize_cpu_clock_mhz(3650.0, 3700), Some(3650.0));
+        assert_eq!(sanitize_cpu_clock_mhz(1467.0, 3500), Some(1467.0));
+    }
 
     #[test]
     fn test_decode_wmi_voltage() {

@@ -236,7 +236,11 @@ impl LiveSensorCollector {
                     self.telemetry.cpu_vcore_v.push_sample(v, "lhm_stream");
                 }
                 if let Some(c) = s.cpu_clock_mhz {
-                    self.telemetry.cpu_clock_mhz.push_sample(c, "lhm_stream");
+                    if let Some(valid) = super::cpu::sanitize_cpu_clock_mhz(c, 0) {
+                        self.telemetry
+                            .cpu_clock_mhz
+                            .push_sample(valid, "lhm_stream");
+                    }
                 }
                 if self.telemetry.gpu_temp_edge_c.value.is_none() {
                     if let Some(t) = s.gpu_temp_c {
@@ -244,7 +248,7 @@ impl LiveSensorCollector {
                     }
                 }
                 self.telemetry.mobo_temps = s.mobo_temps;
-                self.telemetry.fans_rpm = s.fans_rpm;
+                self.telemetry.update_fans(s.fans);
             }
         } else if let Some(lhm) = &self.lhm_wmi {
             if let Some(s) = lhm.sample() {
@@ -260,7 +264,8 @@ impl LiveSensorCollector {
                         self.telemetry.gpu_temp_edge_c.push_sample(t, "lhm_wmi");
                     }
                 }
-                self.telemetry.fans_rpm = s.fans_rpm;
+                self.telemetry
+                    .update_fans(s.fans_rpm.into_iter().map(|(n, r)| (n, r, None)).collect());
             }
         }
 

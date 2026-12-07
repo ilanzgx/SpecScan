@@ -37,8 +37,42 @@ pub fn format_uptime(seconds: u64) -> String {
     parts.join(" ")
 }
 
+pub fn format_storage_size(bytes: u64) -> String {
+    if bytes == 0 {
+        return "—".to_string();
+    }
+    const MIB: f64 = 1024.0 * 1024.0;
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const TIB: f64 = 1024.0 * 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b < GIB {
+        format!("{:.0} MB", (b / MIB).round())
+    } else if b < TIB {
+        let gb = b / GIB;
+        if gb >= 100.0 {
+            format!("{:.0} GB", gb)
+        } else {
+            format!("{:.1} GB", gb)
+        }
+    } else {
+        format!("{:.2} TB", b / TIB)
+    }
+}
+
+pub fn normalize_memory_type(raw: &str) -> String {
+    let upper = raw.trim().to_ascii_uppercase();
+    if upper.is_empty() || upper == "UNKNOWN" {
+        return String::new();
+    }
+    match upper.as_str() {
+        "DDR" | "DDR2" | "DDR3" | "DDR4" | "DDR5" | "LPDDR" | "LPDDR2" | "LPDDR3" | "LPDDR4"
+        | "LPDDR5" | "SDRAM" => upper,
+        _ => raw.trim().to_string(),
+    }
+}
+
 /// Extracts the variant name from `smbios-lib` debug output, e.g.
-/// `MemoryTypeData { raw: 26, value: Ddr4 }` -> `"Ddr4"`.
+/// `MemoryTypeData { raw: 26, value: Ddr4 }` -> `"DDR4"`.
 pub fn parse_smbios_value(raw: &str) -> String {
     if let Some(pos) = raw.find("value:") {
         let rest = raw[pos + 6..].trim_start();
@@ -47,7 +81,7 @@ pub fn parse_smbios_value(raw: &str) -> String {
             .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
             .collect();
         if !token.is_empty() && token != "Unknown" {
-            return token;
+            return normalize_memory_type(&token);
         }
     }
     String::new()
@@ -94,12 +128,24 @@ mod tests {
     fn test_parse_smbios_value() {
         assert_eq!(
             parse_smbios_value("MemoryTypeData { raw: 26, value: Ddr4 }"),
-            "Ddr4"
+            "DDR4"
+        );
+        assert_eq!(
+            parse_smbios_value("MemoryTypeData { raw: 35, value: Lpddr5 }"),
+            "LPDDR5"
         );
         assert_eq!(
             parse_smbios_value("MemoryTypeData { raw: 2, value: Unknown }"),
             ""
         );
         assert_eq!(parse_smbios_value(""), "");
+    }
+
+    #[test]
+    fn test_format_storage_size() {
+        assert_eq!(format_storage_size(0), "—");
+        assert_eq!(format_storage_size(366_997_504), "350 MB");
+        assert_eq!(format_storage_size(15_994_269_696), "14.9 GB");
+        assert_eq!(format_storage_size(511_412_744_192), "476 GB");
     }
 }
