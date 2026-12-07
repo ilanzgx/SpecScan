@@ -1,3 +1,4 @@
+pub mod fan_icon;
 pub mod sidebar;
 pub mod theme;
 pub mod views;

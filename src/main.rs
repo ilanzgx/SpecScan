@@ -87,7 +87,7 @@ fn main() {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("SpecScan")
-        .with_inner_size([1024.0, 768.0])
+        .with_inner_size([1120.0, 860.0])
         .with_min_inner_size([780.0, 540.0])
         .with_transparent(want_vibrancy);
 

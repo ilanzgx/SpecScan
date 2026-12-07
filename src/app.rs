@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
+use std::time::Duration;
 
 use eframe::egui::{self, Frame, Margin, RichText};
 
@@ -7,6 +9,7 @@ use crate::config::AppConfig;
 use crate::export::summary_card::{spawn_export_summary, ExportEvent};
 use crate::hardware::worker::{spawn_hardware_worker, HardwareCommand, HardwareEvent};
 use crate::hardware::{HardwareProvider, HardwareSnapshot, Section};
+use crate::ui::fan_icon::FanAnimState;
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::theme::{self, Palette};
 use crate::ui::{views, Tab};
@@ -28,6 +31,8 @@ pub struct SpecScanApp {
     export_tx: Sender<ExportEvent>,
     export_rx: Receiver<ExportEvent>,
     export_feedback: Option<(bool, String)>,
+    editing_sensor: Option<(String, String)>,
+    fan_anim_states: HashMap<String, FanAnimState>,
 }
 
 impl SpecScanApp {
@@ -61,6 +66,8 @@ impl SpecScanApp {
             export_tx,
             export_rx,
             export_feedback: None,
+            editing_sensor: None,
+            fan_anim_states: HashMap::new(),
         }
     }
 
@@ -83,6 +90,8 @@ impl SpecScanApp {
             export_tx,
             export_rx,
             export_feedback: None,
+            editing_sensor: None,
+            fan_anim_states: HashMap::new(),
         }
     }
 
@@ -159,6 +168,7 @@ impl SpecScanApp {
             &mut self.active_tab,
             &self.updater_status,
             self.config.auto_update_enabled,
+            self.config.animations_enabled,
             self.is_refreshing,
         );
 
@@ -170,6 +180,10 @@ impl SpecScanApp {
         }
         if let Some(enabled) = actions.toggle_auto_update {
             self.config.auto_update_enabled = enabled;
+            self.config.save();
+        }
+        if let Some(enabled) = actions.toggle_animations {
+            self.config.animations_enabled = enabled;
             self.config.save();
         }
         if actions.install_update_clicked {
@@ -198,17 +212,60 @@ impl SpecScanApp {
             )
             .show(ui, |ui| {
                 if self.snapshot.is_initial_loading() {
-                    ui.centered_and_justified(|ui| {
+                    let avail = ui.max_rect();
+                    let box_size = egui::vec2(300.0, 96.0);
+                    let centered = egui::Rect::from_center_size(avail.center(), box_size);
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(centered), |ui| {
                         ui.vertical_centered(|ui| {
-                            ui.spinner();
+                            ui.label(
+                                crate::ui::widgets::semibold_text("Lendo hardware…", 17.0)
+                                    .color(theme::TEXT_PRIMARY),
+                            );
+                            ui.add_space(12.0);
+
+                            // Smooth indeterminate sweeping progress bar
+                            let bar_w = 240.0;
+                            let bar_h = 6.0;
+                            let (bar_rect, _) = ui.allocate_exact_size(
+                                egui::vec2(bar_w, bar_h),
+                                egui::Sense::hover(),
+                            );
+                            let painter = ui.painter();
+                            painter.rect_filled(
+                                bar_rect,
+                                egui::CornerRadius::same(3),
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+                            );
+                            let t = ui.input(|i| i.time) as f32;
+                            let phase = (t * 0.85).fract();
+                            let seg_w = bar_w * 0.34;
+                            let x_start = bar_rect.left() - seg_w + (bar_w + seg_w) * phase;
+                            let seg_rect = egui::Rect::from_min_max(
+                                egui::pos2(x_start.max(bar_rect.left()), bar_rect.top()),
+                                egui::pos2(
+                                    (x_start + seg_w).min(bar_rect.right()),
+                                    bar_rect.bottom(),
+                                ),
+                            );
+                            if seg_rect.width() > 0.5 {
+                                painter.rect_filled(
+                                    seg_rect,
+                                    egui::CornerRadius::same(3),
+                                    theme::accent_primary(),
+                                );
+                            }
+
                             ui.add_space(10.0);
                             ui.label(
-                                RichText::new("Lendo hardware…")
-                                    .size(14.0)
-                                    .color(theme::TEXT_SECONDARY),
+                                RichText::new("Coletando CPU, GPU, memória, discos e sensores")
+                                    .size(12.0)
+                                    .color(theme::TEXT_MUTED),
                             );
                         });
                     });
+                    if !self.was_minimized {
+                        ctx.request_repaint_after(Duration::from_millis(33));
+                    }
                     return;
                 }
 
@@ -220,9 +277,15 @@ impl SpecScanApp {
                                 ui,
                                 palette,
                                 &self.snapshot,
+                                &mut self.config,
+                                &mut self.editing_sensor,
+                                &mut self.fan_anim_states,
                                 self.is_exporting,
                                 self.export_feedback.as_ref(),
                             );
+                            if overview.needs_animation_repaint && !self.was_minimized {
+                                ctx.request_repaint_after(Duration::from_millis(33));
+                            }
                             if overview.export_clicked {
                                 self.is_exporting = true;
                                 self.export_feedback = None;
@@ -264,9 +327,12 @@ impl SpecScanApp {
                             &self.snapshot.disks,
                             &self.snapshot.physical_disks,
                         ),
-                        Tab::Motherboard => {
-                            views::motherboard::render(ui, palette, &self.snapshot.motherboard)
-                        }
+                        Tab::Motherboard => views::motherboard::render(
+                            ui,
+                            palette,
+                            &self.snapshot.motherboard,
+                            &self.snapshot.telemetry,
+                        ),
                         Tab::Network => views::network::render(
                             ui,
                             palette,

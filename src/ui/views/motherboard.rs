@@ -2,13 +2,19 @@ use eframe::egui::{self, RichText};
 
 use crate::format::parse_smbios_value;
 use crate::hardware::motherboard::MotherboardInfo;
+use crate::hardware::sensors::{FanState, TelemetrySnapshot};
 use crate::hardware::Section;
 use crate::ui::theme::{self, Palette};
 use crate::ui::widgets::{
     card_header, glass_card, kv_row, page_title, section_unavailable, semibold_text,
 };
 
-pub fn render(ui: &mut egui::Ui, palette: Palette, mobo_section: &Section<MotherboardInfo>) {
+pub fn render(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    mobo_section: &Section<MotherboardInfo>,
+    telemetry: &TelemetrySnapshot,
+) {
     page_title(ui, "Placa-Mãe");
 
     let mobo = match mobo_section {
@@ -88,6 +94,38 @@ pub fn render(ui: &mut egui::Ui, palette: Palette, mobo_section: &Section<Mother
             });
             ui.add_space(10.0);
         }
+    }
+
+    if !telemetry.mobo_temps.is_empty() || !telemetry.fans.is_empty() {
+        ui.add_space(8.0);
+        glass_card(ui, palette, None, |ui| {
+            egui::CollapsingHeader::new(
+                semibold_text("Ver todos os sensores", 15.0).color(theme::TEXT_PRIMARY),
+            )
+            .default_open(false)
+            .show(ui, |ui| {
+                if !telemetry.mobo_temps.is_empty() {
+                    ui.label(
+                        semibold_text("Temperaturas da placa:", 13.0).color(theme::TEXT_SECONDARY),
+                    );
+                    for (name, temp) in &telemetry.mobo_temps {
+                        kv_row(ui, name, &format!("{temp:.1} °C"));
+                    }
+                    ui.add_space(6.0);
+                }
+                if !telemetry.fans.is_empty() {
+                    ui.label(semibold_text("Ventoinhas:", 13.0).color(theme::TEXT_SECONDARY));
+                    for fan in &telemetry.fans {
+                        let status = match fan.state() {
+                            FanState::Active => format!("{:.0} RPM", fan.rpm),
+                            FanState::Stopped => "parada (0 RPM)".to_string(),
+                            FanState::NoSignal => "sem sinal".to_string(),
+                        };
+                        kv_row(ui, &fan.name, &status);
+                    }
+                }
+            });
+        });
     }
 }
 
