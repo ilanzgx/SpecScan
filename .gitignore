@@ -2,3 +2,6 @@
 *.log
 .DS_Store
 Thumbs.db
+helper/*/bin/
+helper/*/obj/
+helper/*/publish/
