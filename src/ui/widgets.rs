@@ -102,17 +102,17 @@ pub fn badge(ui: &mut egui::Ui, text: &str, color: Color32) {
 
 pub fn usage_bar(ui: &mut egui::Ui, fraction: f32, color: Color32) {
     let frac = fraction.clamp(0.0, 1.0);
-    let desired = egui::vec2(ui.available_width(), 8.0);
+    let desired = egui::vec2(ui.available_width(), 10.0);
     let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
     ui.painter().rect_filled(
         rect,
-        CornerRadius::same(4),
+        CornerRadius::same(5),
         Color32::from_rgba_unmultiplied(255, 255, 255, 18),
     );
     let mut fill_rect = rect;
     fill_rect.set_width(rect.width() * frac);
     ui.painter()
-        .rect_filled(fill_rect, CornerRadius::same(4), color);
+        .rect_filled(fill_rect, CornerRadius::same(5), color);
 }
 
 pub fn sparkline(
@@ -156,6 +156,88 @@ pub fn sparkline(
         .collect();
 
     painter.add(egui::Shape::line(points, Stroke::new(1.8, color)));
+}
+
+pub fn dual_sparkline(
+    ui: &mut egui::Ui,
+    primary: &std::collections::VecDeque<f32>,
+    primary_color: Color32,
+    secondary: &std::collections::VecDeque<f32>,
+    secondary_color: Color32,
+    height: f32,
+) {
+    let desired = egui::vec2(ui.available_width(), height);
+    let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
+    let painter = ui.painter();
+
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(6),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 8),
+    );
+
+    let max_val = primary
+        .iter()
+        .chain(secondary.iter())
+        .copied()
+        .fold(1.0_f32, f32::max)
+        .max(1.0);
+
+    let pad = 4.0;
+    let inner_w = (rect.width() - pad * 2.0).max(1.0);
+    let inner_h = (rect.height() - pad * 2.0).max(1.0);
+
+    for (samples, color, width, dashed) in [
+        (secondary, secondary_color, 1.6, true),
+        (primary, primary_color, 2.0, false),
+    ] {
+        if samples.len() < 2 {
+            continue;
+        }
+        let step = inner_w / (samples.len() - 1) as f32;
+        let points: Vec<egui::Pos2> = samples
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| {
+                let norm = (v / max_val).clamp(0.0, 1.0);
+                let x = rect.left() + pad + i as f32 * step;
+                let y = rect.bottom() - pad - norm * inner_h;
+                egui::pos2(x, y)
+            })
+            .collect();
+        if dashed {
+            painter.add(egui::Shape::dashed_line(
+                &points,
+                Stroke::new(width, color),
+                6.0,
+                4.0,
+            ));
+        } else {
+            painter.add(egui::Shape::line(points, Stroke::new(width, color)));
+        }
+    }
+}
+
+pub fn badge_with_tooltip(ui: &mut egui::Ui, text: &str, color: Color32, tooltip: &str) {
+    let frame = egui::Frame::NONE
+        .fill(Color32::from_rgba_unmultiplied(
+            color.r(),
+            color.g(),
+            color.b(),
+            30,
+        ))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(egui::Margin::symmetric(8, 2));
+    frame
+        .show(ui, |ui| {
+            ui.add(
+                egui::Label::new(semibold_text(text, 11.5).color(color))
+                    .wrap_mode(egui::TextWrapMode::Extend),
+            )
+            .on_hover_text(tooltip);
+        })
+        .response
+        .on_hover_text(tooltip);
 }
 
 pub fn donut_chart(

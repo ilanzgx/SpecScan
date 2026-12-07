@@ -10,20 +10,24 @@ pub struct SidebarActions {
     pub refresh_clicked: bool,
     pub install_update_clicked: bool,
     pub toggle_auto_update: Option<bool>,
+    pub toggle_animations: Option<bool>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_sidebar(
     ui: &mut egui::Ui,
     palette: Palette,
     active_tab: &mut Tab,
     updater_status: &UpdaterStatus,
     auto_update_enabled: bool,
+    animations_enabled: bool,
     is_refreshing: bool,
 ) -> SidebarActions {
     let mut actions = SidebarActions {
         refresh_clicked: false,
         install_update_clicked: false,
         toggle_auto_update: None,
+        toggle_animations: None,
     };
 
     egui::Panel::left("specscan_sidebar")
@@ -57,7 +61,11 @@ pub fn render_sidebar(
                 } else {
                     theme::TEXT_SECONDARY
                 };
-                let icon_tint = if selected { tab.accent() } else { text_color };
+                let icon_tint = if selected {
+                    theme::tab_accent(tab.accent())
+                } else {
+                    text_color
+                };
 
                 let resp = Frame::new()
                     .fill(bg)
@@ -100,12 +108,26 @@ pub fn render_sidebar(
                 );
                 ui.add_space(4.0);
 
+                let mut anim = animations_enabled;
+                if ui
+                    .checkbox(
+                        &mut anim,
+                        RichText::new("Animações")
+                            .size(11.5)
+                            .color(theme::TEXT_MUTED),
+                    )
+                    .changed()
+                {
+                    actions.toggle_animations = Some(anim);
+                }
+                ui.add_space(2.0);
+
                 let mut enabled = auto_update_enabled;
                 if ui
                     .checkbox(
                         &mut enabled,
                         RichText::new("Checar updates (24h)")
-                            .size(11.0)
+                            .size(11.5)
                             .color(theme::TEXT_MUTED),
                     )
                     .changed()

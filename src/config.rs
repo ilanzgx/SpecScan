@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -9,6 +10,12 @@ pub struct AppConfig {
     pub last_update_check_unix: u64,
     #[serde(default = "default_true")]
     pub vibrancy_enabled: bool,
+    #[serde(default = "default_true")]
+    pub animations_enabled: bool,
+    #[serde(default)]
+    pub sensor_aliases: HashMap<String, String>,
+    #[serde(default)]
+    pub fan_max_rpm: HashMap<String, f64>,
 }
 
 fn default_true() -> bool {
@@ -21,6 +28,9 @@ impl Default for AppConfig {
             auto_update_enabled: true,
             last_update_check_unix: 0,
             vibrancy_enabled: true,
+            animations_enabled: true,
+            sensor_aliases: HashMap::new(),
+            fan_max_rpm: HashMap::new(),
         }
     }
 }
