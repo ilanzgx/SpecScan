@@ -60,6 +60,10 @@ SpecScan is a native desktop hardware inspection and live telemetry tool built w
   - Prefer `ui.columns(n, ...)` over unconstrained `egui::Grid` for equal-width cards, and use `TextWrapMode::Extend` on badges inside `horizontal_wrapped` to prevent vertical letter wrapping.
   - Use static `Outfit` TTFs (`Regular`, `SemiBold`, `Bold`); `egui` and `ab_glyph` do not interpolate variable-font `wght` axes.
 - **External benchmark CSVs**: `resources/cpus.csv` and `resources/gpus.csv` are read in streaming mode from `<exe_dir>/resources/` or `./resources/`; if absent, benchmark cards are simply omitted.
+- **Font glyph coverage (`Outfit`)**: `Outfit` lacks Unicode box-drawing characters (e.g., `━`, `╌`), which panic in `epaint` (`No glyph`). Draw legend swatches, edit pencils, and fan icons with `egui::Painter` instead of special Unicode symbols.
+- **Fan animation & repaint discipline (`src/ui/fan_icon.rs`)**: At 30 fps, a 5-blade symmetric fan aliases at `3.0 rev/s`; keep `MAX_VISUAL_REV_PER_SEC <= 2.7`. Only call `ctx.request_repaint_after(33ms)` when `animations_enabled`, window is not minimized, `Tab::System` is active, and a fan is moving (or during initial loading).
+- **Theme variant (`src/ui/theme.rs`)**: `ACTIVE_VARIANT` toggles between `ThemeVariant::Sober` (default single-accent blue + neutral titles) and `ThemeVariant::MultiAccent`. Keep `TEXT_MUTED`/`TEXT_SECONDARY` at WCAG AA contrast (`>= 4.5:1`) against `card_bg`.
+- **No PSU brand/model via WMI**: `Win32_PowerSupply` is an invalid WMI class and `CIM_PowerSupply` returns 0 instances on consumer desktops; standard ATX PSUs have no data bus to the OS.
 
 ## Verification Commands
 ```bash
