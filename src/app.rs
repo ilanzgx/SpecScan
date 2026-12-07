@@ -1,0 +1,271 @@
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+
+use eframe::egui::{self, Frame, Margin, RichText};
+
+use crate::config::AppConfig;
+use crate::export::summary_card::{spawn_export_summary, ExportEvent};
+use crate::hardware::worker::{spawn_hardware_worker, HardwareCommand, HardwareEvent};
+use crate::hardware::{HardwareProvider, HardwareSnapshot, Section};
+use crate::ui::sidebar::render_sidebar;
+use crate::ui::theme::{self, Palette};
+use crate::ui::{views, Tab};
+use crate::updater::{should_check_now, spawn_check_update, spawn_install_update, UpdaterStatus};
+
+pub struct SpecScanApp {
+    pub active_tab: Tab,
+    pub snapshot: HardwareSnapshot,
+    pub vibrancy_active: bool,
+    config: AppConfig,
+    hw_cmd_tx: Option<Sender<HardwareCommand>>,
+    hw_evt_rx: Option<Receiver<HardwareEvent>>,
+    is_refreshing: bool,
+    was_minimized: bool,
+    updater_status: UpdaterStatus,
+    updater_tx: Sender<UpdaterStatus>,
+    updater_rx: Receiver<UpdaterStatus>,
+    is_exporting: bool,
+    export_tx: Sender<ExportEvent>,
+    export_rx: Receiver<ExportEvent>,
+    export_feedback: Option<(bool, String)>,
+}
+
+impl SpecScanApp {
+    pub fn new(
+        ctx: &egui::Context,
+        provider: Arc<dyn HardwareProvider>,
+        vibrancy_active: bool,
+        config: AppConfig,
+    ) -> Self {
+        let (hw_cmd_tx, hw_evt_rx) = spawn_hardware_worker(ctx.clone(), provider);
+        let (updater_tx, updater_rx) = mpsc::channel();
+        let (export_tx, export_rx) = mpsc::channel();
+
+        if should_check_now(&config) {
+            spawn_check_update(ctx.clone(), updater_tx.clone());
+        }
+
+        Self {
+            active_tab: Tab::System,
+            snapshot: HardwareSnapshot::default(),
+            vibrancy_active,
+            config,
+            hw_cmd_tx: Some(hw_cmd_tx),
+            hw_evt_rx: Some(hw_evt_rx),
+            is_refreshing: true,
+            was_minimized: false,
+            updater_status: UpdaterStatus::Idle,
+            updater_tx,
+            updater_rx,
+            is_exporting: false,
+            export_tx,
+            export_rx,
+            export_feedback: None,
+        }
+    }
+
+    pub fn from_snapshot_for_test(snapshot: HardwareSnapshot) -> Self {
+        let (updater_tx, updater_rx) = mpsc::channel();
+        let (export_tx, export_rx) = mpsc::channel();
+        Self {
+            active_tab: Tab::System,
+            snapshot,
+            vibrancy_active: false,
+            config: AppConfig::default(),
+            hw_cmd_tx: None,
+            hw_evt_rx: None,
+            is_refreshing: false,
+            was_minimized: false,
+            updater_status: UpdaterStatus::UpToDate,
+            updater_tx,
+            updater_rx,
+            is_exporting: false,
+            export_tx,
+            export_rx,
+            export_feedback: None,
+        }
+    }
+
+    fn poll_channels(&mut self) {
+        if let Some(rx) = &self.hw_evt_rx {
+            while let Ok(evt) = rx.try_recv() {
+                match evt {
+                    HardwareEvent::FullSnapshot { snapshot, .. } => {
+                        self.snapshot = *snapshot;
+                        self.is_refreshing = false;
+                    }
+                    HardwareEvent::LiveUpdate(live) => {
+                        self.snapshot.memory = Section::Loaded(live.memory);
+                        self.snapshot.network = Section::Loaded(live.network);
+                        if let Section::Loaded(sys) = &mut self.snapshot.system {
+                            sys.uptime_seconds = live.uptime_seconds;
+                        }
+                        if let Section::Loaded(cpu) = &mut self.snapshot.cpu {
+                            if live.cpu_clock_mhz > 0 {
+                                cpu.current_clock_mhz = live.cpu_clock_mhz;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        while let Ok(status) = self.updater_rx.try_recv() {
+            self.updater_status = status;
+        }
+
+        while let Ok(evt) = self.export_rx.try_recv() {
+            self.is_exporting = false;
+            match evt {
+                ExportEvent::Cancelled => {}
+                ExportEvent::Saved(path) => {
+                    self.export_feedback =
+                        Some((true, format!("Imagem salva em {}", path.display())));
+                }
+                ExportEvent::Failed(err) => {
+                    self.export_feedback = Some((false, err));
+                }
+            }
+        }
+    }
+
+    pub fn render_ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.poll_channels();
+
+        let minimized = ctx.input(|i| i.viewport().minimized == Some(true));
+        if minimized != self.was_minimized {
+            self.was_minimized = minimized;
+            if let Some(tx) = &self.hw_cmd_tx {
+                let _ = tx.send(HardwareCommand::SetPaused(minimized));
+            }
+        }
+
+        let palette = Palette::for_mode(self.vibrancy_active);
+
+        let actions = render_sidebar(
+            ui,
+            palette,
+            &mut self.active_tab,
+            &self.updater_status,
+            self.config.auto_update_enabled,
+            self.is_refreshing,
+        );
+
+        if actions.refresh_clicked {
+            if let Some(tx) = &self.hw_cmd_tx {
+                self.is_refreshing = true;
+                let _ = tx.send(HardwareCommand::RefreshAll);
+            }
+        }
+        if let Some(enabled) = actions.toggle_auto_update {
+            self.config.auto_update_enabled = enabled;
+            self.config.save();
+        }
+        if actions.install_update_clicked {
+            if let UpdaterStatus::Available {
+                download_url,
+                checksums_url,
+                sig_url,
+                ..
+            } = self.updater_status.clone()
+            {
+                spawn_install_update(
+                    ctx.clone(),
+                    download_url,
+                    checksums_url,
+                    sig_url,
+                    self.updater_tx.clone(),
+                );
+            }
+        }
+
+        egui::CentralPanel::default()
+            .frame(
+                Frame::new()
+                    .fill(palette.content_bg)
+                    .inner_margin(Margin::same(24)),
+            )
+            .show(ui, |ui| {
+                if self.snapshot.is_initial_loading() {
+                    ui.centered_and_justified(|ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.spinner();
+                            ui.add_space(10.0);
+                            ui.label(
+                                RichText::new("Lendo hardware…")
+                                    .size(14.0)
+                                    .color(theme::TEXT_SECONDARY),
+                            );
+                        });
+                    });
+                    return;
+                }
+
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.active_tab {
+                        Tab::System => {
+                            if views::system::render(
+                                ui,
+                                palette,
+                                &self.snapshot,
+                                self.is_exporting,
+                                self.export_feedback.as_ref(),
+                            ) {
+                                self.is_exporting = true;
+                                self.export_feedback = None;
+                                spawn_export_summary(
+                                    ctx.clone(),
+                                    self.snapshot.clone(),
+                                    self.export_tx.clone(),
+                                );
+                            }
+                        }
+                        Tab::Cpu => views::cpu::render(
+                            ui,
+                            palette,
+                            &self.snapshot.cpu,
+                            self.snapshot.cpu_benchmark.as_ref(),
+                        ),
+                        Tab::Gpu => views::gpu::render(ui, palette, &self.snapshot.gpus),
+                        Tab::Memory => views::memory::render(
+                            ui,
+                            palette,
+                            &self.snapshot.memory,
+                            &self.snapshot.physical_memory,
+                        ),
+                        Tab::Disks => views::disks::render(
+                            ui,
+                            palette,
+                            &self.snapshot.disks,
+                            &self.snapshot.physical_disks,
+                        ),
+                        Tab::Motherboard => {
+                            views::motherboard::render(ui, palette, &self.snapshot.motherboard)
+                        }
+                        Tab::Network => views::network::render(
+                            ui,
+                            palette,
+                            &self.snapshot.network_adapters,
+                            &self.snapshot.network,
+                        ),
+                    });
+            });
+    }
+}
+
+impl eframe::App for SpecScanApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if self.vibrancy_active {
+            [0.0, 0.0, 0.0, 0.0]
+        } else {
+            let c = Palette::for_mode(false).content_bg;
+            c.to_normalized_gamma_f32()
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.render_ui(ui);
+    }
+}
