@@ -34,6 +34,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Publish self-contained sensors helper
+        run: dotnet publish helper/specscan-sensors/SpecScan.Sensors.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o helper/specscan-sensors/publish
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
