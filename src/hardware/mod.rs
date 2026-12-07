@@ -6,6 +6,7 @@ pub mod gpu;
 pub mod memory;
 pub mod motherboard;
 pub mod network;
+pub mod sensors;
 pub mod system;
 #[cfg(target_os = "windows")]
 pub mod wmi_win;
@@ -17,6 +18,7 @@ use gpu::GpuInfo;
 use memory::{MemoryInfo, PhysicalMemorySlot};
 use motherboard::MotherboardInfo;
 use network::{NetworkAdapterInfo, NetworkInfo};
+use sensors::TelemetrySnapshot;
 use system::SystemInfo;
 
 #[derive(Debug, Clone)]
@@ -52,6 +54,7 @@ pub struct HardwareSnapshot {
     pub motherboard: Section<MotherboardInfo>,
     pub network: Section<Vec<NetworkInfo>>,
     pub network_adapters: Section<Vec<NetworkAdapterInfo>>,
+    pub telemetry: TelemetrySnapshot,
 }
 
 impl Default for HardwareSnapshot {
@@ -68,6 +71,7 @@ impl Default for HardwareSnapshot {
             motherboard: Section::Loading,
             network: Section::Loading,
             network_adapters: Section::Loading,
+            telemetry: TelemetrySnapshot::default(),
         }
     }
 }
@@ -179,6 +183,7 @@ impl HardwareProvider for RealHardwareProvider {
             motherboard,
             network,
             network_adapters,
+            telemetry: TelemetrySnapshot::default(),
         }
     }
 
