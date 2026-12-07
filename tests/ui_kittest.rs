@@ -93,6 +93,8 @@ fn sample_snapshot() -> HardwareSnapshot {
             mount_point: "C:\\".into(),
             kind: "SSD".into(),
             file_system: "NTFS".into(),
+            total_bytes: 1000 * 1024_u64.pow(3),
+            available_bytes: 550 * 1024_u64.pow(3),
             total_gb: 1000.0,
             used_gb: 450.0,
             available_gb: 550.0,
@@ -100,10 +102,12 @@ fn sample_snapshot() -> HardwareSnapshot {
             is_removable: false,
         }]),
         physical_disks: Section::Loaded(vec![PhysicalDiskInfo {
+            device_id: r"\\.\PHYSICALDRIVE0".into(),
             model: "Samsung SSD 980 PRO 1TB".into(),
             serial_number: "S5GXNX0R000001".into(),
             size_gb: 931.5,
         }]),
+        partition_links: Vec::new(),
         motherboard: Section::Loaded(MotherboardInfo {
             manufacturer: "ASUS".into(),
             product: "ROG STRIX B550-F".into(),

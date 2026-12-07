@@ -58,9 +58,28 @@ pub struct WmiPhysicalMemory {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct WmiDiskDrive {
+    #[serde(rename = "DeviceID")]
+    pub device_id: Option<String>,
     pub model: Option<String>,
     pub serial_number: Option<String>,
     pub size: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WmiAssociation {
+    pub antecedent: Option<String>,
+    pub dependent: Option<String>,
+}
+
+/// Extracts the unescaped `DeviceID` value from a WMI object reference path,
+/// e.g. `...Win32_DiskDrive.DeviceID="\\\\.\\PHYSICALDRIVE0"` -> `\\.\PHYSICALDRIVE0`.
+pub fn extract_wmi_device_id(ref_path: &str) -> Option<String> {
+    let marker = "DeviceID=\"";
+    let start = ref_path.find(marker)? + marker.len();
+    let rest = &ref_path[start..];
+    let end = rest.rfind('"')?;
+    Some(rest[..end].replace("\\\\", "\\"))
 }
 
 #[derive(Debug, Deserialize)]

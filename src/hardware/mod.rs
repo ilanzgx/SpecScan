@@ -13,7 +13,7 @@ pub mod wmi_win;
 pub mod worker;
 
 use cpu::{CpuBenchmark, CpuInfo};
-use disks::{DiskInfo, PhysicalDiskInfo};
+use disks::{DiskInfo, PartitionLink, PhysicalDiskInfo};
 use gpu::GpuInfo;
 use memory::{MemoryInfo, PhysicalMemorySlot};
 use motherboard::MotherboardInfo;
@@ -51,6 +51,7 @@ pub struct HardwareSnapshot {
     pub physical_memory: Section<Vec<PhysicalMemorySlot>>,
     pub disks: Section<Vec<DiskInfo>>,
     pub physical_disks: Section<Vec<PhysicalDiskInfo>>,
+    pub partition_links: Vec<PartitionLink>,
     pub motherboard: Section<MotherboardInfo>,
     pub network: Section<Vec<NetworkInfo>>,
     pub network_adapters: Section<Vec<NetworkAdapterInfo>>,
@@ -68,6 +69,7 @@ impl Default for HardwareSnapshot {
             physical_memory: Section::Loading,
             disks: Section::Loading,
             physical_disks: Section::Loading,
+            partition_links: Vec::new(),
             motherboard: Section::Loading,
             network: Section::Loading,
             network_adapters: Section::Loading,
@@ -156,6 +158,11 @@ impl HardwareProvider for RealHardwareProvider {
             }
         });
 
+        #[cfg(target_os = "windows")]
+        let partition_links = disks::collect_partition_links(wmi_con.as_ref());
+        #[cfg(not(target_os = "windows"))]
+        let partition_links = disks::collect_partition_links();
+
         let motherboard = run_section("Motherboard", motherboard::collect_motherboard_info);
 
         let network = run_section("Network", network::collect_network_info);
@@ -180,6 +187,7 @@ impl HardwareProvider for RealHardwareProvider {
             physical_memory,
             disks,
             physical_disks,
+            partition_links,
             motherboard,
             network,
             network_adapters,
