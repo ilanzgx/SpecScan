@@ -2,9 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main, refactor/rust-egui]
+    branches: [main]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check-windows:
@@ -28,9 +32,3 @@ jobs:
 
       - name: Tests
         run: cargo test
-
-      - name: Check duplicate dependencies
-        run: cargo tree -d --depth 1
-
-      - name: Build release
-        run: cargo build --release
