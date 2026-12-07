@@ -1,0 +1,209 @@
+use egui_kittest::Harness;
+use specscan::app::SpecScanApp;
+use specscan::hardware::cpu::CpuInfo;
+use specscan::hardware::disks::{DiskInfo, PhysicalDiskInfo};
+use specscan::hardware::gpu::GpuInfo;
+use specscan::hardware::memory::{MemoryInfo, PhysicalMemorySlot};
+use specscan::hardware::motherboard::{BiosInfo, MemorySlot, MotherboardInfo};
+use specscan::hardware::network::{NetworkAdapterInfo, NetworkInfo};
+use specscan::hardware::system::SystemInfo;
+use specscan::hardware::{HardwareSnapshot, Section};
+use specscan::ui::Tab;
+
+fn sample_snapshot() -> HardwareSnapshot {
+    HardwareSnapshot {
+        system: Section::Loaded(SystemInfo {
+            os_name: "Windows".into(),
+            os_version: "11".into(),
+            kernel_version: "10.0.26100".into(),
+            host_name: "TEST-PC".into(),
+            cpu_arch: "x86_64".into(),
+            uptime_seconds: 3661,
+            boot_time_seconds: 1700000000,
+        }),
+        cpu: Section::Loaded(CpuInfo {
+            name: "cpu0".into(),
+            vendor: "AuthenticAMD".into(),
+            brand: "AMD Ryzen 7 5800X".into(),
+            physical_cores: 8,
+            logical_cores: 16,
+            base_frequency_mhz: 3800,
+            max_frequency_mhz: 4700,
+            cache_l1_kb: 512,
+            cache_l2_kb: 4096,
+            cache_l3_kb: 32768,
+            family: "Family 25 - Model 33 - Stepping 0".into(),
+            features: vec!["AVX".into(), "AVX2".into(), "AES".into()],
+            socket_designation: "AM4".into(),
+            voltage_v: Some(1.25),
+            current_clock_mhz: 3800,
+            has_htt: true,
+            max_logical_processor_ids: 16,
+            has_vmx: false,
+            has_svm: true,
+            has_64bit_mode: true,
+            has_execute_disable: true,
+            has_1gib_pages: true,
+            has_rdtscp: true,
+            has_invariant_tsc: true,
+            pmu_version: 0,
+            pmu_counters: 0,
+            pmu_counter_width: 0,
+            has_dts: false,
+            has_turbo_boost: true,
+            has_hwp: false,
+            has_hdc: false,
+            thermal_thresholds: 0,
+            has_pln: false,
+        }),
+        cpu_benchmark: None,
+        gpus: Section::Loaded(vec![GpuInfo {
+            name: "NVIDIA GeForce RTX 4080".into(),
+            manufacturer: "NVIDIA".into(),
+            video_processor: "AD103".into(),
+            driver_version: "32.0.15.6603".into(),
+            driver_date: "2025-01-15".into(),
+            adapter_ram_gb: 16.0,
+            adapter_dac_type: "Integrated RAMDAC".into(),
+            resolution: "2560x1440".into(),
+            bits_per_pixel: 32,
+            refresh_rate: 165,
+            max_refresh_rate: 165,
+            min_refresh_rate: 60,
+            video_mode_description: "2560 x 1440 x 4294967296 colors".into(),
+            benchmark: None,
+        }]),
+        memory: Section::Loaded(MemoryInfo {
+            total_memory: 32 * 1024_u64.pow(3),
+            used_memory: 12 * 1024_u64.pow(3),
+            free_memory: 20 * 1024_u64.pow(3),
+        }),
+        physical_memory: Section::Loaded(vec![PhysicalMemorySlot {
+            manufacturer: "Corsair".into(),
+            part_number: "CMK32GX4M2E3200C16".into(),
+            capacity_gb: 16.0,
+            speed_mhz: 2133,
+            configured_clock_speed_mhz: 3200,
+            configured_voltage: 1.35,
+            memory_type: "DDR4".into(),
+            form_factor: "DIMM".into(),
+        }]),
+        disks: Section::Loaded(vec![DiskInfo {
+            name: "OS".into(),
+            mount_point: "C:\\".into(),
+            kind: "SSD".into(),
+            file_system: "NTFS".into(),
+            total_bytes: 1000 * 1024_u64.pow(3),
+            available_bytes: 550 * 1024_u64.pow(3),
+            total_gb: 1000.0,
+            used_gb: 450.0,
+            available_gb: 550.0,
+            usage_percent: 45.0,
+            is_removable: false,
+        }]),
+        physical_disks: Section::Loaded(vec![PhysicalDiskInfo {
+            device_id: r"\\.\PHYSICALDRIVE0".into(),
+            model: "Samsung SSD 980 PRO 1TB".into(),
+            serial_number: "S5GXNX0R000001".into(),
+            size_gb: 931.5,
+        }]),
+        partition_links: Vec::new(),
+        motherboard: Section::Loaded(MotherboardInfo {
+            manufacturer: "ASUS".into(),
+            product: "ROG STRIX B550-F".into(),
+            version: "Rev 1.xx".into(),
+            serial_number: "123456".into(),
+            asset_tag: "Default".into(),
+            bios: BiosInfo {
+                vendor: "American Megatrends".into(),
+                version: "3405".into(),
+                release_date: "12/13/2023".into(),
+            },
+            memory_slots: vec![MemorySlot {
+                slot_label: "DIMM_A2".into(),
+                bank_label: "BANK 0".into(),
+                manufacturer: "Corsair".into(),
+                serial_number: "00000001".into(),
+                part_number: "CMK32GX4M2E3200C16".into(),
+                size_mb: 16384,
+                speed_mhz: 3200,
+                memory_type: "MemoryTypeData { raw: 26, value: Ddr4 }".into(),
+                form_factor: "FormFactorData { raw: 9, value: Dimm }".into(),
+                configured_voltage: "1.35V".into(),
+            }],
+        }),
+        network: Section::Loaded(vec![NetworkInfo {
+            interface_name: "Ethernet".into(),
+            received_bytes: 1024 * 1024 * 500,
+            transmitted_bytes: 1024 * 1024 * 120,
+            mac_address: "AA:BB:CC:DD:EE:FF".into(),
+        }]),
+        network_adapters: Section::Loaded(vec![NetworkAdapterInfo {
+            name: "Intel(R) Ethernet Controller I225-V".into(),
+            manufacturer: "Intel".into(),
+            mac_address: "AA:BB:CC:DD:EE:FF".into(),
+            speed_mbps: 2500.0,
+            connection_id: "Ethernet".into(),
+            adapter_type: "Ethernet 802.3".into(),
+        }]),
+        telemetry: Default::default(),
+    }
+}
+
+#[test]
+fn test_render_all_tabs_headless() {
+    for tab in Tab::ALL {
+        let mut app = SpecScanApp::from_snapshot_for_test(sample_snapshot());
+        app.active_tab = tab;
+        let mut configured = false;
+        let mut harness = Harness::new_ui_state(
+            move |ui, state: &mut SpecScanApp| {
+                if !configured {
+                    egui_extras::install_image_loaders(ui.ctx());
+                    specscan::ui::theme::configure_theme(ui.ctx(), false);
+                    configured = true;
+                }
+                state.render_ui(ui);
+            },
+            app,
+        );
+        harness.run();
+    }
+}
+
+#[test]
+fn test_render_loading_and_unavailable_states() {
+    let loading_app = SpecScanApp::from_snapshot_for_test(HardwareSnapshot::default());
+    let mut c1 = false;
+    let mut h1 = Harness::new_ui_state(
+        move |ui, state: &mut SpecScanApp| {
+            if !c1 {
+                egui_extras::install_image_loaders(ui.ctx());
+                specscan::ui::theme::configure_theme(ui.ctx(), false);
+                c1 = true;
+            }
+            state.render_ui(ui);
+        },
+        loading_app,
+    );
+    h1.run_steps(2);
+
+    let mut unavailable = sample_snapshot();
+    unavailable.cpu = Section::Unavailable("Falha simulada WMI".into());
+    unavailable.gpus = Section::Unavailable("Falha simulada DXGI".into());
+    let mut app = SpecScanApp::from_snapshot_for_test(unavailable);
+    app.active_tab = Tab::Cpu;
+    let mut c2 = false;
+    let mut h2 = Harness::new_ui_state(
+        move |ui, state: &mut SpecScanApp| {
+            if !c2 {
+                egui_extras::install_image_loaders(ui.ctx());
+                specscan::ui::theme::configure_theme(ui.ctx(), false);
+                c2 = true;
+            }
+            state.render_ui(ui);
+        },
+        app,
+    );
+    h2.run();
+}

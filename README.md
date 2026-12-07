@@ -1,33 +1,26 @@
 # SpecScan
 
-A beautiful, elegant and lightweight desktop application to view detailed hardware information.
+A fast, lightweight desktop application written in 100% Rust to inspect and share detailed hardware information.
 
-Built with **Tauri**, **Rust**, **Vue 3**, **TypeScript**, and **TailwindCSS**.
+## Features
 
-## 🚀 Getting Started
+- **Deep CPU & Motherboard Inspection**: Architecture, cache hierarchy, instruction flags (`CPUID`), SMBIOS/UEFI details, and DIMM slot layout.
+- **GPU & Storage**: Accurate 64-bit VRAM reporting (DXGI), driver metadata, physical drives, and logical partitions.
+- **Live Telemetry**: Real-time memory usage, network traffic, uptime, and clock updates (paused automatically when minimized).
+- **Shareable Summary Card**: Export a crisp 2x PNG snapshot of your system specs.
+- **Built-in Auto-Updater**: Checks GitHub Releases with SHA-256 verification and in-place binary replacement.
 
-1. Install dependencies:
-
-```bash
-npm install
-```
-
-2. Run in development mode:
+## Getting Started
 
 ```bash
-npm run tauri dev
+cargo run --release
 ```
 
-## ✨ Features
+## Development
 
-- **Deep CPU Info**: Extracts architecture, cache, thermal and virtualization data directly from the CPUID registers.
-- **Memory & Slots**: Identifies capacity, speeds, and populated DIMM slots.
-- **GPU & Storage**: Scans available graphics cards and physical disk drives.
-- **Glassmorphism UI**: A gorgeous translucent dark-mode dashboard.
-
-## 🛠️ Stack
-
-- [Tauri](https://tauri.app/) (Backend / Engine)
-- [Rust](https://www.rust-lang.org/) (Hardware calls via `raw-cpuid` and `sysinfo`)
-- [Vue 3](https://vuejs.org/) + [Vite](https://vitejs.dev/) (Frontend)
-- [Tailwind CSS](https://tailwindcss.com/) (Styling)
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build --release
+```
