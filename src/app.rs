@@ -94,15 +94,25 @@ impl SpecScanApp {
                         self.snapshot = *snapshot;
                         self.is_refreshing = false;
                     }
-                    HardwareEvent::LiveUpdate(live) => {
-                        self.snapshot.memory = Section::Loaded(live.memory);
-                        self.snapshot.network = Section::Loaded(live.network);
+                    HardwareEvent::LiveUpdate { metrics, telemetry } => {
+                        self.snapshot.memory = Section::Loaded(metrics.memory);
+                        self.snapshot.network = Section::Loaded(metrics.network);
+                        let live_clock = telemetry
+                            .cpu_clock_mhz
+                            .value
+                            .map(|c| c.round() as u64)
+                            .unwrap_or(metrics.cpu_clock_mhz);
+                        let live_vcore = telemetry.cpu_vcore_v.value;
+                        self.snapshot.telemetry = *telemetry;
                         if let Section::Loaded(sys) = &mut self.snapshot.system {
-                            sys.uptime_seconds = live.uptime_seconds;
+                            sys.uptime_seconds = metrics.uptime_seconds;
                         }
                         if let Section::Loaded(cpu) = &mut self.snapshot.cpu {
-                            if live.cpu_clock_mhz > 0 {
-                                cpu.current_clock_mhz = live.cpu_clock_mhz;
+                            if live_clock > 0 {
+                                cpu.current_clock_mhz = live_clock;
+                            }
+                            if let Some(v) = live_vcore {
+                                cpu.voltage_v = Some(v);
                             }
                         }
                     }
@@ -206,13 +216,14 @@ impl SpecScanApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.active_tab {
                         Tab::System => {
-                            if views::system::render(
+                            let overview = views::system::render(
                                 ui,
                                 palette,
                                 &self.snapshot,
                                 self.is_exporting,
                                 self.export_feedback.as_ref(),
-                            ) {
+                            );
+                            if overview.export_clicked {
                                 self.is_exporting = true;
                                 self.export_feedback = None;
                                 spawn_export_summary(
@@ -220,6 +231,18 @@ impl SpecScanApp {
                                     self.snapshot.clone(),
                                     self.export_tx.clone(),
                                 );
+                            }
+                            #[cfg(target_os = "windows")]
+                            if overview.enable_sensors_clicked {
+                                match crate::hardware::sensors::lhm_helper::relaunch_self_elevated()
+                                {
+                                    Ok(()) => {
+                                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                    }
+                                    Err(err) => {
+                                        self.export_feedback = Some((false, err));
+                                    }
+                                }
                             }
                         }
                         Tab::Cpu => views::cpu::render(

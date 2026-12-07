@@ -27,7 +27,7 @@ impl Tab {
 
     pub fn label(self) -> &'static str {
         match self {
-            Tab::System => "Sistema",
+            Tab::System => "Visão Geral",
             Tab::Cpu => "CPU",
             Tab::Gpu => "GPU",
             Tab::Memory => "Memória",

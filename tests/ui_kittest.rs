@@ -142,6 +142,7 @@ fn sample_snapshot() -> HardwareSnapshot {
             connection_id: "Ethernet".into(),
             adapter_type: "Ethernet 802.3".into(),
         }]),
+        telemetry: Default::default(),
     }
 }
 

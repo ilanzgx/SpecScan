@@ -115,6 +115,111 @@ pub fn usage_bar(ui: &mut egui::Ui, fraction: f32, color: Color32) {
         .rect_filled(fill_rect, CornerRadius::same(4), color);
 }
 
+pub fn sparkline(
+    ui: &mut egui::Ui,
+    samples: &std::collections::VecDeque<f32>,
+    color: Color32,
+    fixed_max: Option<f32>,
+    height: f32,
+) {
+    let desired = egui::vec2(ui.available_width(), height);
+    let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
+    let painter = ui.painter();
+
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(6),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 8),
+    );
+
+    if samples.len() < 2 {
+        return;
+    }
+
+    let max_val =
+        fixed_max.unwrap_or_else(|| samples.iter().copied().fold(1.0_f32, f32::max).max(1.0));
+
+    let pad = 4.0;
+    let inner_w = (rect.width() - pad * 2.0).max(1.0);
+    let inner_h = (rect.height() - pad * 2.0).max(1.0);
+    let step = inner_w / (samples.len() - 1) as f32;
+
+    let points: Vec<egui::Pos2> = samples
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| {
+            let norm = (v / max_val).clamp(0.0, 1.0);
+            let x = rect.left() + pad + i as f32 * step;
+            let y = rect.bottom() - pad - norm * inner_h;
+            egui::pos2(x, y)
+        })
+        .collect();
+
+    painter.add(egui::Shape::line(points, Stroke::new(1.8, color)));
+}
+
+pub fn donut_chart(
+    ui: &mut egui::Ui,
+    fraction: f32,
+    color: Color32,
+    diameter: f32,
+    center_text: &str,
+    title: &str,
+    subtitle: &str,
+) {
+    let frac = fraction.clamp(0.0, 1.0);
+    let thickness = (diameter * 0.14).max(6.0);
+    let radius = (diameter - thickness) * 0.5;
+
+    ui.vertical(|ui| {
+        ui.set_width(diameter.max(88.0));
+        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(diameter, diameter), egui::Sense::hover());
+            let center = rect.center();
+            let painter = ui.painter();
+
+            painter.circle_stroke(
+                center,
+                radius,
+                Stroke::new(
+                    thickness,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 18),
+                ),
+            );
+
+            if frac > 0.005 {
+                let segments = ((frac * 48.0).ceil() as usize).max(4);
+                let start_angle = -std::f32::consts::FRAC_PI_2;
+                let sweep = frac * std::f32::consts::TAU;
+                let pts: Vec<egui::Pos2> = (0..=segments)
+                    .map(|i| {
+                        let a = start_angle + sweep * (i as f32 / segments as f32);
+                        egui::pos2(center.x + radius * a.cos(), center.y + radius * a.sin())
+                    })
+                    .collect();
+                painter.add(egui::Shape::line(pts, Stroke::new(thickness, color)));
+            }
+
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                center_text,
+                FontId::new(14.0, FontFamily::Name(FONT_BOLD.into())),
+                theme::TEXT_PRIMARY,
+            );
+
+            ui.add_space(4.0);
+            ui.label(semibold_text(title, 12.5).color(theme::TEXT_PRIMARY));
+            ui.label(
+                RichText::new(subtitle)
+                    .size(11.0)
+                    .color(theme::TEXT_SECONDARY),
+            );
+        });
+    });
+}
+
 pub fn section_unavailable(ui: &mut egui::Ui, palette: Palette, section_name: &str, reason: &str) {
     glass_card(ui, palette, None, |ui| {
         ui.label(
