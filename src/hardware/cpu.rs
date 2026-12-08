@@ -1,60 +1,12 @@
 use csv::ReaderBuilder;
 use raw_cpuid::CpuId;
-use serde::Serialize;
 use std::fs::File;
 use std::io::Read;
 use sysinfo::System;
 
 use crate::format::resolve_resource_path;
 
-#[derive(Debug, Clone, Serialize)]
-pub struct CpuInfo {
-    pub name: String,
-    pub vendor: String,
-    pub brand: String,
-    pub physical_cores: u32,
-    pub logical_cores: u32,
-    pub base_frequency_mhz: u64,
-    pub max_frequency_mhz: u64,
-    pub cache_l1_kb: u32,
-    pub cache_l2_kb: u32,
-    pub cache_l3_kb: u32,
-    pub family: String,
-    pub features: Vec<String>,
-    pub socket_designation: String,
-    pub voltage_v: Option<f64>,
-    pub current_clock_mhz: u64,
-    pub has_htt: bool,
-    pub max_logical_processor_ids: u8,
-    pub has_vmx: bool,
-    pub has_svm: bool,
-    pub has_64bit_mode: bool,
-    pub has_execute_disable: bool,
-    pub has_1gib_pages: bool,
-    pub has_rdtscp: bool,
-    pub has_invariant_tsc: bool,
-    pub pmu_version: u8,
-    pub pmu_counters: u8,
-    pub pmu_counter_width: u8,
-    pub has_dts: bool,
-    pub has_turbo_boost: bool,
-    pub has_hwp: bool,
-    pub has_hdc: bool,
-    pub thermal_thresholds: u8,
-    pub has_pln: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Default)]
-pub struct CpuBenchmark {
-    pub multi_score: String,
-    pub single_score: String,
-    pub price: String,
-    pub ranking: String,
-    pub release_date: String,
-    pub socket: String,
-    pub tdp: String,
-    pub cores: String,
-}
+pub use crate::core::cpu::*;
 
 /// Filters implausible CPU clock spikes (e.g., transient MSR/BusClock glitches > 7.5 GHz
 /// or > 1.35x spec max frequency).

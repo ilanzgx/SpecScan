@@ -1,8 +1,8 @@
 use eframe::egui::{self, RichText};
 
+use crate::core::network::{NetworkAdapterInfo, NetworkInfo};
+use crate::core::Section;
 use crate::format::format_bytes;
-use crate::hardware::network::{NetworkAdapterInfo, NetworkInfo};
-use crate::hardware::Section;
 use crate::ui::theme::{self, Palette};
 use crate::ui::widgets::{
     card_header, glass_card, kv_row, page_title, section_unavailable, semibold_text,

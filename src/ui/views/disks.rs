@@ -1,7 +1,7 @@
 use eframe::egui::{self, RichText};
 
-use crate::hardware::disks::{DiskInfo, PhysicalDiskInfo};
-use crate::hardware::Section;
+use crate::core::disks::{DiskInfo, PhysicalDiskInfo};
+use crate::core::Section;
 use crate::ui::theme::{self, Palette};
 use crate::ui::widgets::{
     card_header, glass_card, kv_row, page_title, section_unavailable, semibold_text, usage_bar,

@@ -1,7 +1,7 @@
 use eframe::egui::{self, RichText};
 
-use crate::hardware::cpu::{CpuBenchmark, CpuInfo};
-use crate::hardware::Section;
+use crate::core::cpu::{CpuBenchmark, CpuInfo};
+use crate::core::Section;
 use crate::ui::theme::{self, Palette};
 use crate::ui::widgets::{
     badge, card_header, glass_card, kv_bool_row, kv_row, metric_tile, page_title,

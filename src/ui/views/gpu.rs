@@ -1,7 +1,7 @@
 use eframe::egui::{self, RichText};
 
-use crate::hardware::gpu::GpuInfo;
-use crate::hardware::Section;
+use crate::core::gpu::GpuInfo;
+use crate::core::Section;
 use crate::ui::theme::{self, Palette};
 use crate::ui::widgets::{
     card_header, glass_card, kv_row, metric_tile, page_title, section_unavailable,
