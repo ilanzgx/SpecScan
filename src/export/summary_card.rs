@@ -1,12 +1,11 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
-use eframe::egui;
 use resvg::{tiny_skia, usvg};
 
+use crate::core::{HardwareSnapshot, Section};
+use crate::format::format_summary_memory;
 use crate::format::parse_smbios_value;
-use crate::hardware::{HardwareSnapshot, Section};
-use crate::ui::views::system::format_summary_memory;
 
 pub enum ExportEvent {
     Cancelled,
@@ -15,7 +14,7 @@ pub enum ExportEvent {
 }
 
 pub fn spawn_export_summary(
-    ctx: egui::Context,
+    notify: impl Fn() + Send + 'static,
     snapshot: HardwareSnapshot,
     tx: Sender<ExportEvent>,
 ) {
@@ -31,7 +30,7 @@ pub fn spawn_export_summary(
                 .save_file()
             else {
                 let _ = tx.send(ExportEvent::Cancelled);
-                ctx.request_repaint();
+                notify();
                 return;
             };
 
@@ -49,7 +48,7 @@ pub fn spawn_export_summary(
                     let _ = tx.send(ExportEvent::Failed(e));
                 }
             }
-            ctx.request_repaint();
+            notify();
         })
         .expect("Falha ao criar thread de exportação PNG");
 }
@@ -279,8 +278,8 @@ fn build_summary_svg(snapshot: &HardwareSnapshot, app_version: &str) -> (String,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hardware::cpu::CpuInfo;
-    use crate::hardware::system::SystemInfo;
+    use crate::core::cpu::CpuInfo;
+    use crate::core::system::SystemInfo;
 
     #[test]
     fn test_render_summary_png_with_extreme_strings() {

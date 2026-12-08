@@ -158,7 +158,7 @@ pub fn render_sidebar(
                             actions.install_update_clicked = true;
                         }
                     }
-                    UpdaterStatus::Installing => {
+                    UpdaterStatus::Installing | UpdaterStatus::Installed => {
                         ui.horizontal(|ui| {
                             ui.spinner();
                             ui.label(

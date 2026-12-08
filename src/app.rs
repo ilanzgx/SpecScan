@@ -6,14 +6,19 @@ use std::time::Duration;
 use eframe::egui::{self, Frame, Margin, RichText};
 
 use crate::config::AppConfig;
+use crate::core::{HardwareProvider, HardwareSnapshot, Section};
 use crate::export::summary_card::{spawn_export_summary, ExportEvent};
 use crate::hardware::worker::{spawn_hardware_worker, HardwareCommand, HardwareEvent};
-use crate::hardware::{HardwareProvider, HardwareSnapshot, Section};
 use crate::ui::fan_icon::FanAnimState;
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::theme::{self, Palette};
 use crate::ui::{views, Tab};
 use crate::updater::{should_check_now, spawn_check_update, spawn_install_update, UpdaterStatus};
+
+fn repaint_notifier(ctx: &egui::Context) -> impl Fn() + Clone + Send + 'static {
+    let ctx = ctx.clone();
+    move || ctx.request_repaint()
+}
 
 pub struct SpecScanApp {
     pub active_tab: Tab,
@@ -42,12 +47,12 @@ impl SpecScanApp {
         vibrancy_active: bool,
         config: AppConfig,
     ) -> Self {
-        let (hw_cmd_tx, hw_evt_rx) = spawn_hardware_worker(ctx.clone(), provider);
+        let (hw_cmd_tx, hw_evt_rx) = spawn_hardware_worker(repaint_notifier(ctx), provider);
         let (updater_tx, updater_rx) = mpsc::channel();
         let (export_tx, export_rx) = mpsc::channel();
 
         if should_check_now(&config) {
-            spawn_check_update(ctx.clone(), updater_tx.clone());
+            spawn_check_update(repaint_notifier(ctx), updater_tx.clone());
         }
 
         Self {
@@ -95,7 +100,7 @@ impl SpecScanApp {
         }
     }
 
-    fn poll_channels(&mut self) {
+    fn poll_channels(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.hw_evt_rx {
             while let Ok(evt) = rx.try_recv() {
                 match evt {
@@ -130,6 +135,9 @@ impl SpecScanApp {
         }
 
         while let Ok(status) = self.updater_rx.try_recv() {
+            if matches!(status, UpdaterStatus::Installed) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
             self.updater_status = status;
         }
 
@@ -150,7 +158,7 @@ impl SpecScanApp {
 
     pub fn render_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        self.poll_channels();
+        self.poll_channels(&ctx);
 
         let minimized = ctx.input(|i| i.viewport().minimized == Some(true));
         if minimized != self.was_minimized {
@@ -195,7 +203,7 @@ impl SpecScanApp {
             } = self.updater_status.clone()
             {
                 spawn_install_update(
-                    ctx.clone(),
+                    repaint_notifier(&ctx),
                     download_url,
                     checksums_url,
                     sig_url,
@@ -290,7 +298,7 @@ impl SpecScanApp {
                                 self.is_exporting = true;
                                 self.export_feedback = None;
                                 spawn_export_summary(
-                                    ctx.clone(),
+                                    repaint_notifier(&ctx),
                                     self.snapshot.clone(),
                                     self.export_tx.clone(),
                                 );

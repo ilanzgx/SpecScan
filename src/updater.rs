@@ -2,7 +2,6 @@ use std::io::Read;
 use std::sync::mpsc::Sender;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use eframe::egui;
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -30,6 +29,7 @@ pub enum UpdaterStatus {
         sig_url: Option<String>,
     },
     Installing,
+    Installed,
     Error(String),
 }
 
@@ -60,12 +60,12 @@ pub fn should_check_now(config: &AppConfig) -> bool {
     now.saturating_sub(config.last_update_check_unix) >= CHECK_INTERVAL_SECS
 }
 
-pub fn spawn_check_update(ctx: egui::Context, tx: Sender<UpdaterStatus>) {
+pub fn spawn_check_update(notify: impl Fn() + Send + 'static, tx: Sender<UpdaterStatus>) {
     std::thread::Builder::new()
         .name("specscan-updater-check".to_string())
         .spawn(move || {
             let _ = tx.send(UpdaterStatus::Checking);
-            ctx.request_repaint();
+            notify();
 
             let mut cfg = AppConfig::load();
             cfg.last_update_check_unix = unix_now();
@@ -73,7 +73,7 @@ pub fn spawn_check_update(ctx: egui::Context, tx: Sender<UpdaterStatus>) {
 
             let result = check_latest_release(env!("CARGO_PKG_VERSION"));
             let _ = tx.send(result);
-            ctx.request_repaint();
+            notify();
         })
         .expect("Falha ao criar thread de updater");
 }
@@ -141,7 +141,7 @@ fn evaluate_release(release: &GitHubRelease, current_version_str: &str) -> Updat
 }
 
 pub fn spawn_install_update(
-    ctx: egui::Context,
+    notify: impl Fn() + Send + 'static,
     download_url: String,
     checksums_url: Option<String>,
     sig_url: Option<String>,
@@ -151,7 +151,7 @@ pub fn spawn_install_update(
         .name("specscan-updater-install".to_string())
         .spawn(move || {
             let _ = tx.send(UpdaterStatus::Installing);
-            ctx.request_repaint();
+            notify();
 
             match download_verify_and_replace(
                 &download_url,
@@ -162,12 +162,13 @@ pub fn spawn_install_update(
                     if let Ok(exe) = std::env::current_exe() {
                         let _ = std::process::Command::new(exe).spawn();
                     }
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    let _ = tx.send(UpdaterStatus::Installed);
+                    notify();
                 }
                 Err(e) => {
                     log::error!("Erro ao instalar atualização: {e}");
                     let _ = tx.send(UpdaterStatus::Error(e));
-                    ctx.request_repaint();
+                    notify();
                 }
             }
         })
