@@ -319,7 +319,12 @@ impl SpecScanApp {
                             self.snapshot.cpu_benchmark.as_ref(),
                             &self.snapshot.telemetry,
                         ),
-                        Tab::Gpu => views::gpu::render(ui, palette, &self.snapshot.gpus),
+                        Tab::Gpu => views::gpu::render(
+                            ui,
+                            palette,
+                            &self.snapshot.gpus,
+                            &self.snapshot.telemetry.gpu_adapters,
+                        ),
                         Tab::Memory => views::memory::render(
                             ui,
                             palette,

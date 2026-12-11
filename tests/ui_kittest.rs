@@ -3,6 +3,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use specscan::app::SpecScanApp;
 use specscan::core::cpu::CpuBenchmark;
+use specscan::core::gpu::{GpuPciId, GpuReading, GpuSpecifications};
 use specscan::core::telemetry::CpuCoreReading;
 use specscan::hardware::cpu::CpuInfo;
 use specscan::hardware::disks::{DiskInfo, PhysicalDiskInfo};
@@ -15,6 +16,11 @@ use specscan::hardware::{HardwareSnapshot, Section};
 use specscan::ui::Tab;
 
 fn sample_snapshot() -> HardwareSnapshot {
+    let gpu_pci = GpuPciId {
+        vendor: 0x10DE,
+        device: 0x2704,
+        subsystem: Some(0x12341043),
+    };
     HardwareSnapshot {
         system: Section::Loaded(SystemInfo {
             os_name: "Windows".into(),
@@ -67,6 +73,15 @@ fn sample_snapshot() -> HardwareSnapshot {
         cpu_benchmark: None,
         gpus: Section::Loaded(vec![GpuInfo {
             name: "NVIDIA GeForce RTX 4080".into(),
+            pci_id: Some(gpu_pci),
+            specifications: GpuSpecifications {
+                board_manufacturer: Some("ASUS"),
+                code_name: Some("AD103"),
+                process: Some("TSMC 4N"),
+                revision: Some(0xA1),
+                memory_type: Some("GDDR6X"),
+                memory_bus_bits: Some(256),
+            },
             manufacturer: "NVIDIA".into(),
             video_processor: "AD103".into(),
             driver_version: "32.0.15.6603".into(),
@@ -154,7 +169,18 @@ fn sample_snapshot() -> HardwareSnapshot {
             connection_id: "Ethernet".into(),
             adapter_type: "Ethernet 802.3".into(),
         }]),
-        telemetry: Default::default(),
+        telemetry: specscan::core::telemetry::TelemetrySnapshot {
+            gpu_adapters: vec![GpuReading {
+                pci_id: gpu_pci,
+                core_mhz: Some(2250.0),
+                shader_soc_mhz: Some(2200.0),
+                memory_mhz: Some(1400.0),
+                memory_type: None,
+                memory_vendor: None,
+                memory_bus_bits: Some(256),
+            }],
+            ..Default::default()
+        },
     }
 }
 
@@ -176,7 +202,34 @@ fn test_render_all_tabs_headless() {
             app,
         );
         harness.run();
+        if tab == Tab::Gpu {
+            for label in [
+                "ASUS", "AD103", "2250 MHz", "2200 MHz", "1400 MHz", "GDDR6X", "256 bits",
+            ] {
+                harness.get_by_label(label);
+            }
+        }
     }
+}
+
+#[test]
+fn test_gpu_clocks_are_only_used_for_an_unambiguous_adapter() {
+    let mut snapshot = sample_snapshot();
+    let Section::Loaded(gpus) = &mut snapshot.gpus else {
+        panic!("test snapshot should contain a GPU");
+    };
+    let readings = &snapshot.telemetry.gpu_adapters;
+    let mut another = gpus[0].clone();
+    another.pci_id.as_mut().expect("PCI identity").subsystem = Some(0x12341462);
+    gpus.push(another);
+    assert_eq!(
+        GpuReading::for_adapter(readings, &gpus[0], gpus).and_then(|reading| reading.core_mhz),
+        Some(2250.0),
+    );
+    assert!(GpuReading::for_adapter(readings, &gpus[1], gpus).is_none());
+
+    gpus[1].pci_id = gpus[0].pci_id;
+    assert!(GpuReading::for_adapter(readings, &gpus[0], gpus).is_none());
 }
 
 #[test]

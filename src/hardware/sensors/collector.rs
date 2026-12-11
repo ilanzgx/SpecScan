@@ -143,8 +143,15 @@ impl LiveSensorCollector {
         }
 
         let mut got_gpu_sdk = false;
+        self.telemetry.gpu_adapters.clear();
         if let Some(adl) = &self.amd_adl {
-            if let Some(s) = adl.sample() {
+            for mut s in adl.samples() {
+                if let Some(reading) = s.reading.take() {
+                    self.telemetry.gpu_adapters.push(reading);
+                }
+                if got_gpu_sdk || !s.pm_log_available {
+                    continue;
+                }
                 got_gpu_sdk = true;
                 if let Some(t) = s.temp_edge_c {
                     self.telemetry.gpu_temp_edge_c.push_sample(t, "amd_pmlog");
@@ -180,9 +187,15 @@ impl LiveSensorCollector {
             }
         }
 
-        if !got_gpu_sdk {
-            if let Some(nvml) = &self.nvidia_nvml {
-                let s = nvml.sample();
+        if let Some(nvml) = &self.nvidia_nvml {
+            for mut s in nvml.samples() {
+                if let Some(reading) = s.reading.take() {
+                    self.telemetry.gpu_adapters.push(reading);
+                }
+                if got_gpu_sdk {
+                    continue;
+                }
+                got_gpu_sdk = true;
                 if let Some(t) = s.temp_c {
                     self.telemetry.gpu_temp_edge_c.push_sample(t, "nvidia_nvml");
                 }
@@ -202,11 +215,12 @@ impl LiveSensorCollector {
                         self.telemetry.gpu_usage_pct.push_sample(u, "nvidia_nvml");
                     }
                 }
-            } else {
-                self.telemetry
-                    .gpu_temp_edge_c
-                    .mark_status(SensorStatus::Unsupported);
             }
+        }
+        if !got_gpu_sdk {
+            self.telemetry
+                .gpu_temp_edge_c
+                .mark_status(SensorStatus::Unsupported);
         }
 
         if let Some(stream) = &self.helper_stream {

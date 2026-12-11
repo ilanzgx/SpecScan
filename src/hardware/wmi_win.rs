@@ -25,6 +25,8 @@ pub struct WmiProcessor {
 #[serde(rename_all = "PascalCase")]
 pub struct WmiVideoController {
     pub name: Option<String>,
+    #[serde(rename = "PNPDeviceID")]
+    pub pnp_device_id: Option<String>,
     pub adapter_compatibility: Option<String>,
     pub video_processor: Option<String>,
     pub driver_version: Option<String>,
