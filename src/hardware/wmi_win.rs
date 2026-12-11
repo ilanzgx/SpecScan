@@ -18,6 +18,7 @@ pub struct WmiProcessor {
     pub current_clock_speed: Option<u32>,
     pub current_voltage: Option<u16>,
     pub socket_designation: Option<String>,
+    pub revision: Option<u16>,
 }
 
 #[derive(Debug, Deserialize)]

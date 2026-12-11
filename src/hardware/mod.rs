@@ -1,4 +1,6 @@
 pub mod cpu;
+#[cfg(target_os = "windows")]
+mod cpu_cache_win;
 pub mod disks;
 #[cfg(target_os = "windows")]
 pub mod dxgi_win;

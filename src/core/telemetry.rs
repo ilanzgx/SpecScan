@@ -96,12 +96,23 @@ pub struct BatteryStatus {
 }
 
 #[derive(Debug, Clone)]
+pub struct CpuCoreReading {
+    pub package: String,
+    pub core: u32,
+    pub clock_mhz: Option<f64>,
+    pub bus_mhz: Option<f64>,
+    pub multiplier: Option<f64>,
+    pub multiplier_calculated: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct TelemetrySnapshot {
     pub cpu_usage_pct: SensorSeries,
     pub cpu_temp_c: SensorSeries,
     pub cpu_power_w: SensorSeries,
     pub cpu_vcore_v: SensorSeries,
     pub cpu_clock_mhz: SensorSeries,
+    pub cpu_cores: Vec<CpuCoreReading>,
     pub gpu_usage_pct: SensorSeries,
     pub gpu_temp_edge_c: SensorSeries,
     pub gpu_temp_hotspot_c: SensorSeries,
@@ -130,6 +141,7 @@ impl Default for TelemetrySnapshot {
             cpu_power_w: SensorSeries::new("W", "lhm"),
             cpu_vcore_v: SensorSeries::new("V", "lhm"),
             cpu_clock_mhz: SensorSeries::new("MHz", "lhm"),
+            cpu_cores: Vec::new(),
             gpu_usage_pct: SensorSeries::new("%", "pdh"),
             gpu_temp_edge_c: SensorSeries::new("°C", "gpu"),
             gpu_temp_hotspot_c: SensorSeries::new("°C", "gpu"),

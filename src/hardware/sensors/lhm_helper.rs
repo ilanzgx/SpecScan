@@ -19,6 +19,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::config::app_data_dir;
+use crate::core::telemetry::CpuCoreReading;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -37,11 +38,88 @@ struct HelperTempEntry {
 }
 
 #[derive(Debug, Deserialize)]
+struct HelperCpuCore {
+    package: String,
+    core: u32,
+    clock_mhz: Option<f64>,
+    bus_mhz: Option<f64>,
+    multiplier: Option<f64>,
+}
+
+impl HelperCpuCore {
+    fn into_reading(self) -> Option<CpuCoreReading> {
+        if self.core == 0 || self.package.is_empty() {
+            return None;
+        }
+        let clock_mhz = self
+            .clock_mhz
+            .and_then(|clock| crate::hardware::cpu::sanitize_cpu_clock_mhz(clock, 0));
+        let bus_mhz = self.bus_mhz.filter(|bus| (20.0..=500.0).contains(bus));
+        let measured = self
+            .multiplier
+            .filter(|factor| *factor > 0.0 && *factor <= 200.0);
+        let calculated = clock_mhz
+            .zip(bus_mhz)
+            .map(|(clock, bus)| clock / bus)
+            .filter(|factor| *factor <= 200.0);
+        Some(CpuCoreReading {
+            package: self.package,
+            core: self.core,
+            clock_mhz,
+            bus_mhz,
+            multiplier: measured.or(calculated),
+            multiplier_calculated: measured.is_none() && calculated.is_some(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_legacy_helper_payload() {
+        let payload: HelperPayload = serde_json::from_str(r#"{"cpu_clock_mhz":3500}"#)
+            .expect("legacy helper payload should deserialize");
+        assert!(payload.cpu_cores.is_empty());
+        assert_eq!(payload.cpu_clock_mhz, Some(3500.0));
+    }
+
+    #[test]
+    fn prefers_reported_multipliers_and_rejects_invalid_measurements() {
+        let payload: HelperPayload = serde_json::from_str(
+            r#"{"cpu_cores":[
+            {"package":"/cpu/0","core":1,"clock_mhz":3500,"bus_mhz":100,"multiplier":34.5},
+            {"package":"/cpu/0","core":2,"clock_mhz":3500,"bus_mhz":100},
+            {"package":"/cpu/0","core":3,"clock_mhz":28000,"bus_mhz":0},
+            {"package":"/cpu/0","core":0,"clock_mhz":3500}]}"#,
+        )
+        .expect("per-core payload should deserialize");
+        let cores: Vec<_> = payload
+            .cpu_cores
+            .into_iter()
+            .filter_map(HelperCpuCore::into_reading)
+            .collect();
+        assert_eq!(cores.len(), 3);
+        assert_eq!(cores[0].multiplier, Some(34.5));
+        assert!(!cores[0].multiplier_calculated);
+        assert_eq!(cores[1].multiplier, Some(35.0));
+        assert!(cores[1].multiplier_calculated);
+        assert_eq!(
+            (cores[2].clock_mhz, cores[2].bus_mhz, cores[2].multiplier),
+            (None, None, None)
+        );
+    }
+}
+
+#[derive(Debug, Deserialize)]
 struct HelperPayload {
     cpu_temp_c: Option<f64>,
     cpu_power_w: Option<f64>,
     cpu_vcore_v: Option<f64>,
     cpu_clock_mhz: Option<f64>,
+    #[serde(default)]
+    cpu_cores: Vec<HelperCpuCore>,
     gpu_temp_c: Option<f64>,
     #[serde(default)]
     mobo_temps: Vec<HelperTempEntry>,
@@ -55,6 +133,7 @@ pub struct HelperSample {
     pub cpu_power_w: Option<f64>,
     pub cpu_vcore_v: Option<f64>,
     pub cpu_clock_mhz: Option<f64>,
+    pub cpu_cores: Vec<CpuCoreReading>,
     pub gpu_temp_c: Option<f64>,
     pub mobo_temps: Vec<(String, f64)>,
     pub fans: Vec<(String, f64, Option<f64>)>,
@@ -247,6 +326,11 @@ impl ElevatedHelperStream {
                             cpu_clock_mhz: payload
                                 .cpu_clock_mhz
                                 .and_then(|c| crate::hardware::cpu::sanitize_cpu_clock_mhz(c, 0)),
+                            cpu_cores: payload
+                                .cpu_cores
+                                .into_iter()
+                                .filter_map(HelperCpuCore::into_reading)
+                                .collect(),
                             gpu_temp_c: payload.gpu_temp_c.filter(|v| v.is_finite()),
                             mobo_temps: payload
                                 .mobo_temps

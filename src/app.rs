@@ -116,7 +116,6 @@ impl SpecScanApp {
                             .value
                             .map(|c| c.round() as u64)
                             .unwrap_or(metrics.cpu_clock_mhz);
-                        let live_vcore = telemetry.cpu_vcore_v.value;
                         self.snapshot.telemetry = *telemetry;
                         if let Section::Loaded(sys) = &mut self.snapshot.system {
                             sys.uptime_seconds = metrics.uptime_seconds;
@@ -124,9 +123,6 @@ impl SpecScanApp {
                         if let Section::Loaded(cpu) = &mut self.snapshot.cpu {
                             if live_clock > 0 {
                                 cpu.current_clock_mhz = live_clock;
-                            }
-                            if let Some(v) = live_vcore {
-                                cpu.voltage_v = Some(v);
                             }
                         }
                     }
@@ -321,6 +317,7 @@ impl SpecScanApp {
                             palette,
                             &self.snapshot.cpu,
                             self.snapshot.cpu_benchmark.as_ref(),
+                            &self.snapshot.telemetry,
                         ),
                         Tab::Gpu => views::gpu::render(ui, palette, &self.snapshot.gpus),
                         Tab::Memory => views::memory::render(

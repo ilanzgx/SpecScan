@@ -16,6 +16,8 @@ pub(in crate::hardware) struct LiveSensorCollector {
     #[cfg(target_os = "windows")]
     helper_stream: Option<super::lhm_helper::ElevatedHelperStream>,
     #[cfg(target_os = "windows")]
+    last_helper_sample: Option<Instant>,
+    #[cfg(target_os = "windows")]
     lhm_wmi: Option<super::lhm_wmi::LhmWmiSession>,
     #[cfg(target_os = "windows")]
     wmi_con: Option<wmi::WMIConnection>,
@@ -68,6 +70,8 @@ impl LiveSensorCollector {
             nvidia_nvml,
             #[cfg(target_os = "windows")]
             helper_stream,
+            #[cfg(target_os = "windows")]
+            last_helper_sample: None,
             #[cfg(target_os = "windows")]
             lhm_wmi,
             #[cfg(target_os = "windows")]
@@ -207,6 +211,8 @@ impl LiveSensorCollector {
 
         if let Some(stream) = &self.helper_stream {
             if let Some(s) = stream.drain_latest() {
+                self.last_helper_sample = Some(Instant::now());
+                self.telemetry.cpu_cores = s.cpu_cores;
                 self.telemetry.lhm_connected = true;
                 if let Some(t) = s.cpu_temp_c {
                     self.telemetry.cpu_temp_c.push_sample(t, "lhm_stream");
@@ -216,6 +222,10 @@ impl LiveSensorCollector {
                 }
                 if let Some(v) = s.cpu_vcore_v {
                     self.telemetry.cpu_vcore_v.push_sample(v, "lhm_stream");
+                } else {
+                    self.telemetry
+                        .cpu_vcore_v
+                        .mark_status(SensorStatus::Unavailable);
                 }
                 if let Some(c) = s.cpu_clock_mhz {
                     if let Some(valid) = crate::hardware::cpu::sanitize_cpu_clock_mhz(c, 0) {
@@ -231,6 +241,14 @@ impl LiveSensorCollector {
                 }
                 self.telemetry.mobo_temps = s.mobo_temps;
                 self.telemetry.update_fans(s.fans);
+            } else if self
+                .last_helper_sample
+                .is_some_and(|last| last.elapsed() >= std::time::Duration::from_secs(3))
+            {
+                self.telemetry.cpu_cores.clear();
+                self.telemetry
+                    .cpu_vcore_v
+                    .mark_status(SensorStatus::Unavailable);
             }
         } else if let Some(lhm) = &self.lhm_wmi {
             if let Some(s) = lhm.sample() {

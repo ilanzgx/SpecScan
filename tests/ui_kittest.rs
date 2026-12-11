@@ -1,5 +1,9 @@
+use eframe::egui;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use specscan::app::SpecScanApp;
+use specscan::core::cpu::CpuBenchmark;
+use specscan::core::telemetry::CpuCoreReading;
 use specscan::hardware::cpu::CpuInfo;
 use specscan::hardware::disks::{DiskInfo, PhysicalDiskInfo};
 use specscan::hardware::gpu::GpuInfo;
@@ -22,7 +26,7 @@ fn sample_snapshot() -> HardwareSnapshot {
             boot_time_seconds: 1700000000,
         }),
         cpu: Section::Loaded(CpuInfo {
-            name: "cpu0".into(),
+            name: "AMD Ryzen 7 5800X".into(),
             vendor: "AuthenticAMD".into(),
             brand: "AMD Ryzen 7 5800X".into(),
             physical_cores: 8,
@@ -33,6 +37,10 @@ fn sample_snapshot() -> HardwareSnapshot {
             cache_l2_kb: 4096,
             cache_l3_kb: 32768,
             family: "Family 25 - Model 33 - Stepping 0".into(),
+            signature: None,
+            revision: None,
+            caches: Vec::new(),
+            specifications: Default::default(),
             features: vec!["AVX".into(), "AVX2".into(), "AES".into()],
             socket_designation: "AM4".into(),
             voltage_v: Some(1.25),
@@ -168,6 +176,130 @@ fn test_render_all_tabs_headless() {
             app,
         );
         harness.run();
+    }
+}
+
+#[test]
+fn test_render_cpu_many_cores_at_minimum_and_default_sizes() {
+    let mut snapshot = sample_snapshot();
+    if let Section::Loaded(cpu) = &mut snapshot.cpu {
+        cpu.physical_cores = 64;
+        cpu.logical_cores = 128;
+        cpu.brand = "AMD Ryzen 7 5800X 8-Core Processor".into();
+    }
+    snapshot.cpu_benchmark = Some(CpuBenchmark {
+        exact_model: true,
+        ranking: "42".into(),
+        multi_score: "28,450".into(),
+        single_score: "3,490".into(),
+        release_date: "Nov 2020".into(),
+        price: "$249.00".into(),
+        socket: "SocketWithAnUnusuallyLongBoardSpecificDesignation".repeat(2),
+        ..CpuBenchmark::default()
+    });
+    snapshot.telemetry.cpu_cores = (1..=64)
+        .filter(|core| *core != 2)
+        .map(|core| CpuCoreReading {
+            package: "/cpu/0".into(),
+            core,
+            clock_mhz: Some(3500.0),
+            bus_mhz: Some(100.0),
+            multiplier: Some(35.0),
+            multiplier_calculated: true,
+        })
+        .collect();
+    for (width, height, cache_label, benchmark_label) in [
+        (780.0, 540.0, "L3:", "Benchmark PassMark"),
+        (1120.0, 860.0, "L3", "Preço de referência $249.00"),
+    ] {
+        let mut app = SpecScanApp::from_snapshot_for_test(snapshot.clone());
+        app.active_tab = Tab::Cpu;
+        let mut configured = false;
+        let mut harness = Harness::builder()
+            .with_size([width, height])
+            .build_ui_state(
+                move |ui, state: &mut SpecScanApp| {
+                    if !configured {
+                        egui_extras::install_image_loaders(ui.ctx());
+                        specscan::ui::theme::configure_theme(ui.ctx(), false);
+                        configured = true;
+                    }
+                    state.render_ui(ui);
+                },
+                app,
+            );
+        harness.run();
+        for label in [cache_label, benchmark_label, "Recursos avançados"] {
+            let node = harness.get_by_label(label);
+            let bounds = node
+                .accesskit_node()
+                .bounding_box()
+                .expect("visible label bounds");
+            assert!(
+                bounds.y1 <= f64::from(height),
+                "{label} is below the window: {bounds:?}"
+            );
+        }
+        let card_rect = |title| {
+            let heading = harness
+                .get_by_label(title)
+                .accesskit_node()
+                .bounding_box()
+                .expect("visible card heading bounds");
+            let point = egui::pos2(heading.x0 as f32 + 1.0, heading.y0 as f32 + 1.0);
+            let card_bg = specscan::ui::theme::Palette::for_mode(false).card_bg;
+            harness
+                .output()
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.fill == card_bg && rect.rect.contains(point) =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .expect("card background around heading")
+        };
+        let identification = card_rect("Identificação");
+        let frequencies = card_rect("Frequências");
+        assert!(
+            identification.right() + 5.0 <= frequencies.left(),
+            "CPU cards overlap at {width}×{height}: {identification:?} {frequencies:?}"
+        );
+        assert!(
+            frequencies.right() <= width,
+            "frequency card leaves the viewport"
+        );
+
+        let title = harness
+            .get_by_label("AMD Ryzen 7 5800X")
+            .accesskit_node()
+            .bounding_box()
+            .expect("visible processor title bounds");
+        let title_center_y = title.y0.midpoint(title.y1) as f32;
+        let icon = harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|shape| {
+                let egui::Shape::Rect(rect) = &shape.shape else {
+                    return None;
+                };
+                rect.brush.as_ref()?;
+                let bounds = rect.rect;
+                let gap = title.x0 as f32 - bounds.right();
+                (bounds.width() >= 31.0
+                    && (0.0..=32.0).contains(&gap)
+                    && (bounds.center().y - title_center_y).abs() < 32.0)
+                    .then_some(bounds)
+            })
+            .expect("processor icon to the left of the title");
+        assert!(
+            (icon.center().y - title_center_y).abs() <= 2.0,
+            "processor icon and title have different vertical centers: {icon:?} {title:?}"
+        );
     }
 }
 
