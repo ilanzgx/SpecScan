@@ -325,12 +325,7 @@ impl SpecScanApp {
                             &self.snapshot.gpus,
                             &self.snapshot.telemetry.gpu_adapters,
                         ),
-                        Tab::Memory => views::memory::render(
-                            ui,
-                            palette,
-                            &self.snapshot.memory,
-                            &self.snapshot.physical_memory,
-                        ),
+                        Tab::Memory => views::memory::render(ui, palette, &self.snapshot),
                         Tab::Disks => views::disks::render(
                             ui,
                             palette,

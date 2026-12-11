@@ -4,6 +4,7 @@ use egui_kittest::Harness;
 use specscan::app::SpecScanApp;
 use specscan::core::cpu::CpuBenchmark;
 use specscan::core::gpu::{GpuPciId, GpuReading, GpuSpecifications};
+use specscan::core::memory::MemoryTimings;
 use specscan::core::telemetry::CpuCoreReading;
 use specscan::hardware::cpu::CpuInfo;
 use specscan::hardware::disks::{DiskInfo, PhysicalDiskInfo};
@@ -142,6 +143,7 @@ fn sample_snapshot() -> HardwareSnapshot {
                 version: "3405".into(),
                 release_date: "12/13/2023".into(),
             },
+            populated_memory_channels: Some(1),
             memory_slots: vec![MemorySlot {
                 slot_label: "DIMM_A2".into(),
                 bank_label: "BANK 0".into(),
@@ -150,6 +152,7 @@ fn sample_snapshot() -> HardwareSnapshot {
                 part_number: "CMK32GX4M2E3200C16".into(),
                 size_mb: 16384,
                 speed_mhz: 3200,
+                configured_speed_mts: Some(3200),
                 memory_type: "MemoryTypeData { raw: 26, value: Ddr4 }".into(),
                 form_factor: "FormFactorData { raw: 9, value: Dimm }".into(),
                 configured_voltage: "1.35V".into(),
@@ -209,6 +212,64 @@ fn test_render_all_tabs_headless() {
                 harness.get_by_label(label);
             }
         }
+        if tab == Tab::Memory {
+            for label in [
+                "Geral",
+                "Temporizações",
+                "DDR4",
+                "1 canal populado",
+                "~1600 MHz",
+                "Latência CAS · CL",
+                "Taxa de comando · CR",
+            ] {
+                harness.get_by_label(label);
+            }
+        }
+    }
+}
+
+#[test]
+fn test_memory_controller_timings_fit_at_minimum_window_size() {
+    let mut snapshot = sample_snapshot();
+    snapshot.telemetry.memory_timings = Some(MemoryTimings {
+        dram_mhz: 1333.3,
+        dram_mhz_estimated: false,
+        clock_ratio: (3, 40),
+        cas: 16,
+        trcd_read: 18,
+        trcd_write: 16,
+        trp: 18,
+        tras: 36,
+        trc: 54,
+        command_rate: 1,
+        gear_down: true,
+    });
+    let mut app = SpecScanApp::from_snapshot_for_test(snapshot);
+    app.active_tab = Tab::Memory;
+    let mut configured = false;
+    let mut harness = Harness::builder().with_size([780.0, 540.0]).build_ui_state(
+        move |ui, state: &mut SpecScanApp| {
+            if !configured {
+                egui_extras::install_image_loaders(ui.ctx());
+                specscan::ui::theme::configure_theme(ui.ctx(), false);
+                configured = true;
+            }
+            state.render_ui(ui);
+        },
+        app,
+    );
+    harness.run();
+
+    for label in ["1333,3 MHz", "18 / 16", "3:40", "54 ciclos", "1T · GDM"] {
+        let bounds = harness
+            .get_by_label(label)
+            .accesskit_node()
+            .bounding_box()
+            .expect("visible memory timing bounds");
+        assert!(
+            bounds.y1 <= 540.0,
+            "{label} is below the window: {bounds:?}"
+        );
     }
 }
 

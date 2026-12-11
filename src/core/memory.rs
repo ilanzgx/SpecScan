@@ -18,3 +18,18 @@ pub struct PhysicalMemorySlot {
     pub memory_type: String,
     pub form_factor: String,
 }
+
+#[derive(Debug, Clone, Copy)]
+pub struct MemoryTimings {
+    pub dram_mhz: f64,
+    pub dram_mhz_estimated: bool,
+    pub clock_ratio: (u8, u8),
+    pub cas: u8,
+    pub trcd_read: u8,
+    pub trcd_write: u8,
+    pub trp: u8,
+    pub tras: u8,
+    pub trc: u8,
+    pub command_rate: u8,
+    pub gear_down: bool,
+}

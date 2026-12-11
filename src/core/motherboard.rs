@@ -16,6 +16,7 @@ pub struct MemorySlot {
     pub part_number: String,
     pub size_mb: u64,
     pub speed_mhz: u32,
+    pub configured_speed_mts: Option<u32>,
     pub memory_type: String,
     pub form_factor: String,
     pub configured_voltage: String,
@@ -30,4 +31,5 @@ pub struct MotherboardInfo {
     pub asset_tag: String,
     pub bios: BiosInfo,
     pub memory_slots: Vec<MemorySlot>,
+    pub populated_memory_channels: Option<usize>,
 }

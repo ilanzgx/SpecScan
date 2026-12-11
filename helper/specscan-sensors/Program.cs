@@ -44,6 +44,10 @@ var computer = new Computer
 
 computer.Open();
 
+var ddr4Reader = AmdDdr4Reader.Create();
+Ddr4Registers? memoryTimings = null;
+long nextMemoryRead = 0;
+
 try
 {
     while (true)
@@ -66,6 +70,13 @@ try
             CollectRecursive(hw, ref cpuTemp, ref cpuPower, ref cpuVcore, ref cpuClock, ref gpuTemp, moboTemps, fans, cpuCores);
         }
 
+        var now = Environment.TickCount64;
+        if (ddr4Reader is not null && now >= nextMemoryRead)
+        {
+            memoryTimings = ddr4Reader.Read();
+            nextMemoryRead = now + 5000;
+        }
+
         var payload = new SensorPayload(
             DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             cpuTemp,
@@ -75,7 +86,8 @@ try
             gpuTemp,
             moboTemps,
             fans,
-            cpuCores
+            cpuCores,
+            memoryTimings
         );
 
         var json = JsonSerializer.Serialize(payload);
@@ -267,5 +279,6 @@ record SensorPayload(
     double? gpu_temp_c,
     List<TempEntry> mobo_temps,
     List<FanEntry> fans,
-    List<CpuCoreEntry> cpu_cores
+    List<CpuCoreEntry> cpu_cores,
+    Ddr4Registers? memory_timings
 );

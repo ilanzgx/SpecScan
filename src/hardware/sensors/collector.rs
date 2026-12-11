@@ -227,6 +227,7 @@ impl LiveSensorCollector {
             if let Some(s) = stream.drain_latest() {
                 self.last_helper_sample = Some(Instant::now());
                 self.telemetry.cpu_cores = s.cpu_cores;
+                self.telemetry.memory_timings = s.memory_timings;
                 self.telemetry.lhm_connected = true;
                 if let Some(t) = s.cpu_temp_c {
                     self.telemetry.cpu_temp_c.push_sample(t, "lhm_stream");
@@ -260,6 +261,7 @@ impl LiveSensorCollector {
                 .is_some_and(|last| last.elapsed() >= std::time::Duration::from_secs(3))
             {
                 self.telemetry.cpu_cores.clear();
+                self.telemetry.memory_timings = None;
                 self.telemetry
                     .cpu_vcore_v
                     .mark_status(SensorStatus::Unavailable);

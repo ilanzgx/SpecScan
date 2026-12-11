@@ -237,6 +237,7 @@ mod memory_tests {
             part_number: String::new(),
             size_mb: mb,
             speed_mhz: 3200,
+            configured_speed_mts: None,
             memory_type: "DDR4".into(),
             form_factor: "DIMM".into(),
             configured_voltage: String::new(),
