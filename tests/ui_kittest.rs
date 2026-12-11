@@ -225,6 +225,32 @@ fn test_render_all_tabs_headless() {
                 harness.get_by_label(label);
             }
         }
+        let inventory_labels: &[&str] = match tab {
+            Tab::Disks => &[
+                "Volumes",
+                "OS",
+                "45,0%",
+                "Unidades físicas",
+                "Samsung SSD 980 PRO 1TB",
+            ],
+            Tab::Motherboard => &[
+                "ROG STRIX B550-F",
+                "BIOS / UEFI",
+                "3405",
+                "Slots de memória",
+            ],
+            Tab::Network => &[
+                "Tráfego por interface",
+                "Total recebido",
+                "Total enviado",
+                "Adaptadores físicos",
+                "2500 Mbps",
+            ],
+            _ => &[],
+        };
+        for &label in inventory_labels {
+            harness.get_by_label(label);
+        }
     }
 }
 
