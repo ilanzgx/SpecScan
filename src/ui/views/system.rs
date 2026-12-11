@@ -16,7 +16,7 @@ use crate::ui::fan_icon::FanAnimState;
 use crate::ui::theme::{self, Palette};
 use crate::ui::widgets::{
     badge_with_tooltip, bold_text, donut_chart, dual_sparkline, glass_card, semibold_text,
-    sparkline, usage_bar,
+    sparkline, usage_bar, CARD_GAP, GAP_AFTER_PAGE_HEADING,
 };
 use crate::ui::Tab;
 
@@ -46,15 +46,15 @@ pub fn render(
     };
 
     render_header(ui, snapshot, is_exporting, export_feedback, &mut actions);
-    ui.add_space(14.0);
+    ui.add_space(GAP_AFTER_PAGE_HEADING);
 
     // Independent two-column masonry layout: each card wraps its own content height.
     ui.columns(2, |cols| {
         // Left column: CPU, RAM, Sensors & Fans
         render_cpu_card(&mut cols[0], palette, snapshot);
-        cols[0].add_space(12.0);
+        cols[0].add_space(CARD_GAP);
         render_ram_card(&mut cols[0], palette, snapshot);
-        cols[0].add_space(12.0);
+        cols[0].add_space(CARD_GAP);
         render_sensors_card(
             &mut cols[0],
             palette,
@@ -67,11 +67,11 @@ pub fn render(
 
         // Right column: GPU, Storage
         render_gpu_card(&mut cols[1], palette, snapshot);
-        cols[1].add_space(12.0);
+        cols[1].add_space(CARD_GAP);
         render_storage_card(&mut cols[1], palette, snapshot);
     });
 
-    ui.add_space(12.0);
+    ui.add_space(CARD_GAP);
 
     // Full-width Network card at the bottom
     render_network_card(ui, palette, snapshot);

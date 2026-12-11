@@ -4,6 +4,9 @@ use eframe::egui::{
 
 use super::theme::{self, Palette, FONT_BOLD, FONT_SEMIBOLD};
 
+pub(super) const CARD_GAP: f32 = 12.0;
+pub(super) const GAP_AFTER_PAGE_HEADING: f32 = 14.0;
+
 pub fn bold_text(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).font(FontId::new(size, FontFamily::Name(FONT_BOLD.into())))
 }
