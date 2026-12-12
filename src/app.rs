@@ -275,6 +275,10 @@ impl SpecScanApp {
 
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
+                    .content_margin(Margin {
+                        right: 18,
+                        ..Margin::ZERO
+                    })
                     .show(ui, |ui| match self.active_tab {
                         Tab::System => {
                             let overview = views::system::render(

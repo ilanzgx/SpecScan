@@ -1,6 +1,6 @@
 # SpecScan
 
-A fast, lightweight desktop application written in 100% Rust to inspect and share detailed hardware information.
+A native Rust and egui desktop application for inspecting and sharing hardware information, with a .NET helper for Windows sensors.
 
 ## Features
 

@@ -3,10 +3,10 @@ fn main() {
 
     #[cfg(target_os = "windows")]
     {
+        let icon = "assets/icons/specscan.ico";
+        println!("cargo:rerun-if-changed={icon}");
         let mut res = winresource::WindowsResource::new();
-        if std::path::Path::new("assets/icons/icon.ico").exists() {
-            res.set_icon("assets/icons/icon.ico");
-        }
+        res.set_icon(icon);
 
         if std::env::var("PROFILE").as_deref() == Ok("release") {
             res.set_manifest(

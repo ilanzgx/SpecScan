@@ -24,11 +24,14 @@ pub fn spawn_export_summary(
             let today = chrono::Local::now().format("%Y-%m-%d");
             let default_name = format!("SpecScan-{today}.png");
 
-            let Some(path) = rfd::FileDialog::new()
+            let mut dialog = rfd::FileDialog::new()
                 .add_filter("Imagem PNG", &["png"])
-                .set_file_name(default_name)
-                .save_file()
-            else {
+                .set_file_name(default_name);
+            if let Some(downloads) = dirs::download_dir().filter(|path| path.is_dir()) {
+                dialog = dialog.set_directory(downloads);
+            }
+
+            let Some(path) = dialog.save_file() else {
                 let _ = tx.send(ExportEvent::Cancelled);
                 notify();
                 return;
