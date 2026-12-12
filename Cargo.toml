@@ -21,7 +21,7 @@ eframe = { version = "0.37.0", default-features = false, features = [
     "wayland",
     "x11",
 ] }
-egui_extras = { version = "0.37.0", features = ["svg"] }
+egui_extras = { version = "0.37.0", features = ["image", "svg"] }
 window-vibrancy = { version = "0.8.1", optional = true }
 
 # Hardware
@@ -34,7 +34,7 @@ serde_json = "1.0"
 
 resvg = "0.45.1"
 rfd = "0.17.0"
-image = { version = "0.25", default-features = false, features = ["png"] }
+dirs = "6"
 
 # Auto-Updater
 ureq = { version = "3", features = ["json"] }
@@ -57,6 +57,7 @@ windows = { version = "0.62", features = [
     "Win32_System_JobObjects",
     "Win32_System_Performance",
     "Win32_System_Power",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

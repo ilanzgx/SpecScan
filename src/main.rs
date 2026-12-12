@@ -54,17 +54,6 @@ fn init_logging() -> std::path::PathBuf {
     log_path
 }
 
-fn load_window_icon() -> Option<egui::IconData> {
-    let bytes = include_bytes!("../assets/icons/icon.png");
-    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
-    let (width, height) = img.dimensions();
-    Some(egui::IconData {
-        rgba: img.into_raw(),
-        width,
-        height,
-    })
-}
-
 fn main() {
     let log_path = init_logging();
     let log_path_panic = log_path.clone();
@@ -85,15 +74,20 @@ fn main() {
     let config = AppConfig::load();
     let want_vibrancy = cfg!(feature = "vibrancy") && config.vibrancy_enabled;
 
-    let mut viewport = egui::ViewportBuilder::default()
+    let viewport = egui::ViewportBuilder::default()
         .with_title("SpecScan")
         .with_inner_size([1120.0, 860.0])
         .with_min_inner_size([780.0, 540.0])
         .with_transparent(want_vibrancy);
 
-    if let Some(icon) = load_window_icon() {
-        viewport = viewport.with_icon(Arc::new(icon));
-    }
+    let viewport =
+        match eframe::icon_data::from_png_bytes(include_bytes!("../assets/icons/specscan.png")) {
+            Ok(icon) => viewport.with_icon(Arc::new(icon)),
+            Err(error) => {
+                log::warn!("Failed to decode the window icon: {error}");
+                viewport
+            }
+        };
 
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,

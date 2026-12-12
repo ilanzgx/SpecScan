@@ -44,6 +44,10 @@ var computer = new Computer
 
 computer.Open();
 
+var ddr4Reader = AmdDdr4Reader.Create();
+Ddr4Registers? memoryTimings = null;
+long nextMemoryRead = 0;
+
 try
 {
     while (true)
@@ -58,11 +62,19 @@ try
         double? gpuTemp = null;
         var moboTemps = new List<TempEntry>();
         var fans = new List<FanEntry>();
+        var cpuCores = new List<CpuCoreEntry>();
 
         foreach (var hw in computer.Hardware)
         {
             UpdateRecursive(hw);
-            CollectRecursive(hw, ref cpuTemp, ref cpuPower, ref cpuVcore, ref cpuClock, ref gpuTemp, moboTemps, fans);
+            CollectRecursive(hw, ref cpuTemp, ref cpuPower, ref cpuVcore, ref cpuClock, ref gpuTemp, moboTemps, fans, cpuCores);
+        }
+
+        var now = Environment.TickCount64;
+        if (ddr4Reader is not null && now >= nextMemoryRead)
+        {
+            memoryTimings = ddr4Reader.Read();
+            nextMemoryRead = now + 5000;
         }
 
         var payload = new SensorPayload(
@@ -73,7 +85,9 @@ try
             cpuClock,
             gpuTemp,
             moboTemps,
-            fans
+            fans,
+            cpuCores,
+            memoryTimings
         );
 
         var json = JsonSerializer.Serialize(payload);
@@ -136,8 +150,12 @@ static void CollectRecursive(
     ref double? cpuClock,
     ref double? gpuTemp,
     List<TempEntry> moboTemps,
-    List<FanEntry> fans)
+    List<FanEntry> fans,
+    List<CpuCoreEntry> cpuCores)
 {
+    if (hw.HardwareType == HardwareType.Cpu)
+        CollectCpuCores(hw, cpuCores);
+
     foreach (var s in hw.Sensors)
     {
         if (s.Value is null || !float.IsFinite(s.Value.Value))
@@ -159,7 +177,7 @@ static void CollectRecursive(
             }
             else if (s.SensorType == SensorType.Voltage && val > 0.2 && val < 2.2)
             {
-                if (cpuVcore is null || nameLower.Contains("vcore") || nameLower.Contains("core (svi2") || nameLower.Contains("core #"))
+                if (nameLower is "cpu core" or "core (svi2 tfn)" or "core (svi3 tfn)" or "vcore")
                     cpuVcore = val;
             }
             else if (s.SensorType == SensorType.Clock && val > 100 && val <= 9000 && !nameLower.Contains("bus"))
@@ -193,7 +211,44 @@ static void CollectRecursive(
     }
 
     foreach (var sub in hw.SubHardware)
-        CollectRecursive(sub, ref cpuTemp, ref cpuPower, ref cpuVcore, ref cpuClock, ref gpuTemp, moboTemps, fans);
+        CollectRecursive(sub, ref cpuTemp, ref cpuPower, ref cpuVcore, ref cpuClock, ref gpuTemp, moboTemps, fans, cpuCores);
+}
+
+static void CollectCpuCores(IHardware hardware, List<CpuCoreEntry> output)
+{
+    var cores = new SortedDictionary<int, (double? Clock, double? Multiplier)>();
+    double? bus = null;
+    foreach (var sensor in hardware.Sensors)
+    {
+        if (sensor.SensorType is not (SensorType.Clock or SensorType.Factor))
+            continue;
+
+        if (sensor.SensorType == SensorType.Clock && sensor.Name == "Bus Speed")
+        {
+            if (sensor.Value is >= 20 and <= 500)
+                bus = sensor.Value;
+            continue;
+        }
+
+        var name = sensor.Name.AsSpan();
+        if (name.StartsWith("CPU ", StringComparison.Ordinal))
+            name = name[4..];
+        int core = 1;
+        if (!name.SequenceEqual("Core") &&
+            (!name.StartsWith("Core #", StringComparison.Ordinal) || !int.TryParse(name[6..], out core) || core < 1))
+            continue;
+
+        cores.TryGetValue(core, out var entry);
+        if (sensor.SensorType == SensorType.Clock && sensor.Value is > 100 and <= 7500)
+            entry.Clock = sensor.Value;
+        if (sensor.SensorType == SensorType.Factor && sensor.Value is > 0 and <= 200)
+            entry.Multiplier = sensor.Value;
+        cores[core] = entry;
+    }
+
+    var package = hardware.Identifier.ToString();
+    foreach (var (core, reading) in cores)
+        output.Add(new CpuCoreEntry(package, core, reading.Clock, bus, reading.Multiplier));
 }
 
 static double? FindMatchingControl(IHardware hw, string fanName)
@@ -214,6 +269,7 @@ static double? FindMatchingControl(IHardware hw, string fanName)
 
 record FanEntry(string name, double rpm, double? duty_pct);
 record TempEntry(string name, double celsius);
+record CpuCoreEntry(string package, int core, double? clock_mhz, double? bus_mhz, double? multiplier);
 record SensorPayload(
     long timestamp_unix,
     double? cpu_temp_c,
@@ -222,5 +278,7 @@ record SensorPayload(
     double? cpu_clock_mhz,
     double? gpu_temp_c,
     List<TempEntry> mobo_temps,
-    List<FanEntry> fans
+    List<FanEntry> fans,
+    List<CpuCoreEntry> cpu_cores,
+    Ddr4Registers? memory_timings
 );

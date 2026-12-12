@@ -3,6 +3,10 @@ use eframe::egui::{
 };
 
 use super::theme::{self, Palette, FONT_BOLD, FONT_SEMIBOLD};
+use super::Tab;
+
+pub(super) const CARD_GAP: f32 = 12.0;
+pub(super) const GAP_AFTER_PAGE_HEADING: f32 = 14.0;
 
 pub fn bold_text(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).font(FontId::new(size, FontFamily::Name(FONT_BOLD.into())))
@@ -15,6 +19,23 @@ pub fn semibold_text(text: impl Into<String>, size: f32) -> RichText {
 pub fn page_title(ui: &mut egui::Ui, title: &str) {
     ui.label(bold_text(title, 22.0).color(theme::TEXT_PRIMARY));
     ui.add_space(10.0);
+}
+
+pub(super) fn hardware_page_heading(ui: &mut egui::Ui, tab: Tab, title: &str) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 40.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.add(
+                egui::Image::new(tab.icon_source())
+                    .fit_to_exact_size(egui::vec2(36.0, 36.0))
+                    .tint(theme::card_icon_color(tab.accent())),
+            );
+            ui.add_space(4.0);
+            ui.label(bold_text(title, 27.0).color(theme::TEXT_PRIMARY));
+        },
+    );
+    ui.add_space(GAP_AFTER_PAGE_HEADING);
 }
 
 pub fn glass_card(

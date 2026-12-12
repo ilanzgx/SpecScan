@@ -10,14 +10,16 @@ SpecScan is a native desktop hardware inspection and live telemetry tool built w
 
 ## Architecture
 - `src/main.rs`: Entry point, file logger (`%LOCALAPPDATA%\SpecScan\specscan.log`), panic hook, `eframe::run_native` setup, and optional `window-vibrancy` (`vibrancy` feature) with opaque fallback.
-- `src/app.rs`: Root `SpecScanApp` (`eframe::App`), mpsc channels for hardware/updater/export events, and pause-on-minimize handling.
+- `src/app.rs`: Root `SpecScanApp` (`eframe::App`), mpsc channels for hardware/updater/export events, background task wakeups, viewport commands, and pause-on-minimize handling.
+- `src/core/`: Inventory models, hardware snapshots, section states, and the provider contract. `telemetry.rs` owns sensor history, status, extrema, and fan state. Core depends only on data types and has no platform or UI dependencies.
+- `src/format.rs`: Shared presentation formatting, including the RAM summary used by the dashboard and PNG export.
 - `src/hardware/`:
-  - `mod.rs`: `Section<T>` (`Loading | Loaded | Unavailable`) error isolation via `catch_unwind` and `HardwareProvider` trait for mocking.
+  - `mod.rs`: Real provider and per-section error isolation via `catch_unwind`.
   - `worker.rs`: Background thread that starts sensor sessions in parallel with the initial WMI/SMBIOS snapshot, then runs a 1s live polling loop (paused when minimized).
   - `wmi_win.rs` / `dxgi_win.rs`: Native Windows WMI (`wmi::WMIConnection::new()`) and 64-bit DXGI VRAM (`DedicatedVideoMemory`).
   - `cpu.rs`, `gpu.rs`, `memory.rs`, `disks.rs`, `motherboard.rs`, `network.rs`, `system.rs`: Individual collectors and streaming CSV benchmark lookups (`resources/cpus.csv`, `resources/gpus.csv`).
   - `sensors/`:
-    - `mod.rs`: `SensorSeries` (status, unit, source, session min/max, 60-sample ring buffer) and `TelemetrySnapshot`.
+    - `collector.rs`: Persistent live sensor sessions, sampling order, and telemetry updates.
     - `pdh_win.rs`: Persistent Windows PDH query (`PdhAddEnglishCounterW`) for CPU `% Processor Time`, GPU max-engine utilization, and GPU dedicated/shared VRAM.
     - `amd_adl.rs` / `nvidia_nvml.rs`: Dynamic FFI (`libloading`) against `atiadlxx.dll` (ADL2 PMLog) and `nvml.dll` for user-mode GPU temperature, clocks, voltage, power, and fan RPM.
     - `power_win.rs`: `GetSystemPowerStatus` for battery status and WMI thermal zone fallback.
@@ -27,7 +29,7 @@ SpecScan is a native desktop hardware inspection and live telemetry tool built w
   - Spawned automatically in parallel by `worker.rs` when `SpecScan` runs elevated, bound to a Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) so it terminates immediately if `SpecScan` exits or crashes.
   - Why it exists: Windows does not expose AMD/Intel CPU die temperatures or motherboard Super I/O fan tachometers in user-mode; reading them requires a signed kernel driver (LibreHardwareMonitor uses PawnIO/WinRing0).
   - Packaging trade-off: `build.rs` embeds a `requireAdministrator` manifest in `release` builds and optionally gzip-compresses `helper/specscan-sensors/publish/specscan-sensors.exe` into the main binary (`cfg(specscan_embedded_helper)`), extracting it to `%LOCALAPPDATA%\SpecScan\bin\` on first run. A `.NET 9` self-contained single-file publish adds ~33 MiB (binary grows from ~10 MiB to ~43 MiB); targeting `.NET Framework 4.7.2/4.8` (pre-installed on Windows 10/11) or IL trimming can drastically reduce this overhead.
-- `src/ui/`: Theme (`Outfit` static fonts), reusable widgets (`glass_card`, `sparkline`, `donut_chart`, `usage_bar`, `badge`), sidebar, and views (`src/ui/views/`, starting with the unified live overview dashboard in `system.rs`).
+- `src/ui/`: Theme (`Outfit` static fonts), reusable widgets (`glass_card`, `sparkline`, `donut_chart`, `usage_bar`, `badge`), sidebar, and views (`src/ui/views/`, starting with the unified live overview dashboard in `system.rs` and its fan and sensor controls in `system/sensors.rs`).
 - `src/export/summary_card.rs`: Opens native `rfd` save dialog first, then builds an SVG summary card and rasterizes it at 2x scale via `resvg` (sharing the exact `resvg` version used by `egui_extras`).
 - `src/updater.rs`: GitHub Releases auto-updater with 24h check throttle, opt-out, SHA-256 verification (`SHA256SUMS.txt`), optional `minisign-verify`, and `self-replace`.
 

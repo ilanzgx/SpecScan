@@ -3,10 +3,10 @@ fn main() {
 
     #[cfg(target_os = "windows")]
     {
+        let icon = "assets/icons/specscan.ico";
+        println!("cargo:rerun-if-changed={icon}");
         let mut res = winresource::WindowsResource::new();
-        if std::path::Path::new("assets/icons/icon.ico").exists() {
-            res.set_icon("assets/icons/icon.ico");
-        }
+        res.set_icon(icon);
 
         if std::env::var("PROFILE").as_deref() == Ok("release") {
             res.set_manifest(
@@ -32,11 +32,18 @@ fn main() {
         if published_helper.exists() {
             use flate2::write::GzEncoder;
             use flate2::Compression;
+            use std::hash::Hasher;
             use std::io::Write;
 
             let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set");
             let gz_path = std::path::Path::new(&out_dir).join("specscan-sensors.exe.gz");
             let raw = std::fs::read(published_helper).expect("Failed to read published helper");
+            let mut fingerprint = std::hash::DefaultHasher::new();
+            fingerprint.write(&raw);
+            println!(
+                "cargo:rustc-env=SPECSCAN_HELPER_HASH={:016x}",
+                fingerprint.finish()
+            );
             let out_file = std::fs::File::create(&gz_path).expect("Failed to create helper .gz");
             let mut encoder = GzEncoder::new(out_file, Compression::best());
             encoder

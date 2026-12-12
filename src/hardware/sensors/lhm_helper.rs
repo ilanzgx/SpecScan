@@ -19,6 +19,8 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::config::app_data_dir;
+use crate::core::memory::MemoryTimings;
+use crate::core::telemetry::CpuCoreReading;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -37,11 +39,171 @@ struct HelperTempEntry {
 }
 
 #[derive(Debug, Deserialize)]
+struct HelperCpuCore {
+    package: String,
+    core: u32,
+    clock_mhz: Option<f64>,
+    bus_mhz: Option<f64>,
+    multiplier: Option<f64>,
+}
+
+impl HelperCpuCore {
+    fn into_reading(self) -> Option<CpuCoreReading> {
+        if self.core == 0 || self.package.is_empty() {
+            return None;
+        }
+        let clock_mhz = self
+            .clock_mhz
+            .and_then(|clock| crate::hardware::cpu::sanitize_cpu_clock_mhz(clock, 0));
+        let bus_mhz = self.bus_mhz.filter(|bus| (20.0..=500.0).contains(bus));
+        let measured = self
+            .multiplier
+            .filter(|factor| *factor > 0.0 && *factor <= 200.0);
+        let calculated = clock_mhz
+            .zip(bus_mhz)
+            .map(|(clock, bus)| clock / bus)
+            .filter(|factor| *factor <= 200.0);
+        Some(CpuCoreReading {
+            package: self.package,
+            core: self.core,
+            clock_mhz,
+            bus_mhz,
+            multiplier: measured.or(calculated),
+            multiplier_calculated: measured.is_none() && calculated.is_some(),
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct HelperMemoryTimings {
+    config: u32,
+    timing1: u32,
+    timing2: u32,
+}
+
+impl HelperMemoryTimings {
+    fn into_reading(self, bus_mhz: Option<f64>) -> Option<MemoryTimings> {
+        // Zen DDR4 UMC encodes MEMCLK as thirds of the reference clock.
+        let divider = (self.config & 0x7f) as u8;
+        let cas = (self.timing1 & 0x3f) as u8;
+        let trcd_read = ((self.timing1 >> 16) & 0x3f) as u8;
+        let trcd_write = ((self.timing1 >> 24) & 0x3f) as u8;
+        let tras = ((self.timing1 >> 8) & 0x7f) as u8;
+        let trp = ((self.timing2 >> 16) & 0x3f) as u8;
+        let trc = (self.timing2 & 0xff) as u8;
+        if !(12..=75).contains(&divider)
+            || [cas, trcd_read, trcd_write, tras, trp].contains(&0)
+            || trc < tras
+        {
+            return None;
+        }
+
+        let bus_mhz = bus_mhz.filter(|mhz| (80.0..=120.0).contains(mhz));
+        let clock_ratio = if divider.is_multiple_of(3) {
+            (1, divider / 3)
+        } else {
+            (3, divider)
+        };
+        Some(MemoryTimings {
+            dram_mhz: bus_mhz.unwrap_or(100.0) * f64::from(divider) / 3.0,
+            dram_mhz_estimated: bus_mhz.is_none(),
+            clock_ratio,
+            cas,
+            trcd_read,
+            trcd_write,
+            trp,
+            tras,
+            trc,
+            command_rate: 1 + ((self.config >> 10) & 1) as u8,
+            gear_down: self.config & (1 << 11) != 0,
+        })
+    }
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_legacy_helper_payload() {
+        let payload: HelperPayload = serde_json::from_str(r#"{"cpu_clock_mhz":3500}"#)
+            .expect("legacy helper payload should deserialize");
+        assert!(payload.cpu_cores.is_empty());
+        assert!(payload.memory_timings.is_none());
+        assert_eq!(payload.cpu_clock_mhz, Some(3500.0));
+    }
+
+    #[test]
+    fn decodes_ddr4_controller_timings() {
+        let payload: HelperPayload = serde_json::from_str(
+            r#"{"memory_timings":{"config":3120,"timing1":235677200,"timing2":1048628}}"#,
+        )
+        .expect("memory timing payload should deserialize");
+        let timing = payload
+            .memory_timings
+            .unwrap()
+            .into_reading(Some(99.5))
+            .unwrap();
+        assert_eq!(
+            (timing.dram_mhz, timing.dram_mhz_estimated),
+            (1592.0, false)
+        );
+        assert_eq!(timing.clock_ratio, (1, 16));
+        assert_eq!(
+            (timing.cas, timing.trcd_read, timing.trcd_write),
+            (16, 12, 14)
+        );
+        assert_eq!((timing.trp, timing.tras, timing.trc), (16, 38, 52));
+        assert_eq!(timing.command_rate, 2);
+        assert!(timing.gear_down);
+    }
+
+    #[test]
+    fn rejects_unpopulated_ddr4_controller_registers() {
+        let registers = HelperMemoryTimings {
+            config: 0x300,
+            timing1: 0,
+            timing2: 0,
+        };
+        assert!(registers.into_reading(None).is_none());
+    }
+
+    #[test]
+    fn prefers_reported_multipliers_and_rejects_invalid_measurements() {
+        let payload: HelperPayload = serde_json::from_str(
+            r#"{"cpu_cores":[
+            {"package":"/cpu/0","core":1,"clock_mhz":3500,"bus_mhz":100,"multiplier":34.5},
+            {"package":"/cpu/0","core":2,"clock_mhz":3500,"bus_mhz":100},
+            {"package":"/cpu/0","core":3,"clock_mhz":28000,"bus_mhz":0},
+            {"package":"/cpu/0","core":0,"clock_mhz":3500}]}"#,
+        )
+        .expect("per-core payload should deserialize");
+        let cores: Vec<_> = payload
+            .cpu_cores
+            .into_iter()
+            .filter_map(HelperCpuCore::into_reading)
+            .collect();
+        assert_eq!(cores.len(), 3);
+        assert_eq!(cores[0].multiplier, Some(34.5));
+        assert!(!cores[0].multiplier_calculated);
+        assert_eq!(cores[1].multiplier, Some(35.0));
+        assert!(cores[1].multiplier_calculated);
+        assert_eq!(
+            (cores[2].clock_mhz, cores[2].bus_mhz, cores[2].multiplier),
+            (None, None, None)
+        );
+    }
+}
+
+#[derive(Debug, Deserialize)]
 struct HelperPayload {
     cpu_temp_c: Option<f64>,
     cpu_power_w: Option<f64>,
     cpu_vcore_v: Option<f64>,
     cpu_clock_mhz: Option<f64>,
+    #[serde(default)]
+    cpu_cores: Vec<HelperCpuCore>,
+    memory_timings: Option<HelperMemoryTimings>,
     gpu_temp_c: Option<f64>,
     #[serde(default)]
     mobo_temps: Vec<HelperTempEntry>,
@@ -55,6 +217,8 @@ pub struct HelperSample {
     pub cpu_power_w: Option<f64>,
     pub cpu_vcore_v: Option<f64>,
     pub cpu_clock_mhz: Option<f64>,
+    pub cpu_cores: Vec<CpuCoreReading>,
+    pub memory_timings: Option<MemoryTimings>,
     pub gpu_temp_c: Option<f64>,
     pub mobo_temps: Vec<(String, f64)>,
     pub fans: Vec<(String, f64, Option<f64>)>,
@@ -91,8 +255,9 @@ fn extract_embedded_helper() -> Option<PathBuf> {
     let bin_dir = app_data_dir().join("bin");
     let _ = std::fs::create_dir_all(&bin_dir);
     let target = bin_dir.join(format!(
-        "specscan-sensors-{}.exe",
-        env!("CARGO_PKG_VERSION")
+        "specscan-sensors-{}-{}.exe",
+        env!("CARGO_PKG_VERSION"),
+        env!("SPECSCAN_HELPER_HASH")
     ));
     if target.exists() {
         return Some(target);
@@ -240,6 +405,9 @@ impl ElevatedHelperStream {
                 let reader = BufReader::new(stdout);
                 for line in reader.lines().map_while(Result::ok) {
                     if let Ok(payload) = serde_json::from_str::<HelperPayload>(&line) {
+                        let memory_bus_mhz = payload.cpu_cores.iter().find_map(|core| {
+                            core.bus_mhz.filter(|mhz| (80.0..=120.0).contains(mhz))
+                        });
                         let sample = HelperSample {
                             cpu_temp_c: payload.cpu_temp_c.filter(|v| v.is_finite()),
                             cpu_power_w: payload.cpu_power_w.filter(|v| v.is_finite()),
@@ -247,6 +415,14 @@ impl ElevatedHelperStream {
                             cpu_clock_mhz: payload
                                 .cpu_clock_mhz
                                 .and_then(|c| crate::hardware::cpu::sanitize_cpu_clock_mhz(c, 0)),
+                            cpu_cores: payload
+                                .cpu_cores
+                                .into_iter()
+                                .filter_map(HelperCpuCore::into_reading)
+                                .collect(),
+                            memory_timings: payload
+                                .memory_timings
+                                .and_then(|timings| timings.into_reading(memory_bus_mhz)),
                             gpu_temp_c: payload.gpu_temp_c.filter(|v| v.is_finite()),
                             mobo_temps: payload
                                 .mobo_temps

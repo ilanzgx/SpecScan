@@ -1,12 +1,11 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
-use eframe::egui;
 use resvg::{tiny_skia, usvg};
 
+use crate::core::{HardwareSnapshot, Section};
+use crate::format::format_summary_memory;
 use crate::format::parse_smbios_value;
-use crate::hardware::{HardwareSnapshot, Section};
-use crate::ui::views::system::format_summary_memory;
 
 pub enum ExportEvent {
     Cancelled,
@@ -15,7 +14,7 @@ pub enum ExportEvent {
 }
 
 pub fn spawn_export_summary(
-    ctx: egui::Context,
+    notify: impl Fn() + Send + 'static,
     snapshot: HardwareSnapshot,
     tx: Sender<ExportEvent>,
 ) {
@@ -25,13 +24,16 @@ pub fn spawn_export_summary(
             let today = chrono::Local::now().format("%Y-%m-%d");
             let default_name = format!("SpecScan-{today}.png");
 
-            let Some(path) = rfd::FileDialog::new()
+            let mut dialog = rfd::FileDialog::new()
                 .add_filter("Imagem PNG", &["png"])
-                .set_file_name(default_name)
-                .save_file()
-            else {
+                .set_file_name(default_name);
+            if let Some(downloads) = dirs::download_dir().filter(|path| path.is_dir()) {
+                dialog = dialog.set_directory(downloads);
+            }
+
+            let Some(path) = dialog.save_file() else {
                 let _ = tx.send(ExportEvent::Cancelled);
-                ctx.request_repaint();
+                notify();
                 return;
             };
 
@@ -49,7 +51,7 @@ pub fn spawn_export_summary(
                     let _ = tx.send(ExportEvent::Failed(e));
                 }
             }
-            ctx.request_repaint();
+            notify();
         })
         .expect("Falha ao criar thread de exportação PNG");
 }
@@ -279,8 +281,8 @@ fn build_summary_svg(snapshot: &HardwareSnapshot, app_version: &str) -> (String,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hardware::cpu::CpuInfo;
-    use crate::hardware::system::SystemInfo;
+    use crate::core::cpu::CpuInfo;
+    use crate::core::system::SystemInfo;
 
     #[test]
     fn test_render_summary_png_with_extreme_strings() {
@@ -306,6 +308,10 @@ mod tests {
                 cache_l2_kb: 4096,
                 cache_l3_kb: 32768,
                 family: "Family 25".to_string(),
+                signature: None,
+                revision: None,
+                caches: Vec::new(),
+                specifications: Default::default(),
                 features: vec!["AVX2".to_string()],
                 socket_designation: "AM4".to_string(),
                 voltage_v: Some(1.2),

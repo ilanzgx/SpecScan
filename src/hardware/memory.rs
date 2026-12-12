@@ -1,24 +1,6 @@
-use serde::Serialize;
 use sysinfo::System;
 
-#[derive(Debug, Clone, Serialize)]
-pub struct MemoryInfo {
-    pub total_memory: u64,
-    pub used_memory: u64,
-    pub free_memory: u64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct PhysicalMemorySlot {
-    pub manufacturer: String,
-    pub part_number: String,
-    pub capacity_gb: f64,
-    pub speed_mhz: u32,
-    pub configured_clock_speed_mhz: u32,
-    pub configured_voltage: f64,
-    pub memory_type: String,
-    pub form_factor: String,
-}
+pub use crate::core::memory::*;
 
 pub fn collect_memory_info() -> MemoryInfo {
     let mut sys = System::new().unwrap_or_else(|e| panic!("Falha ao inicializar sysinfo: {e}"));
@@ -64,8 +46,12 @@ pub fn collect_physical_memory_info(
             let memory_type = match v.smbios_memory_type.unwrap_or(0) {
                 20 => "DDR",
                 21 => "DDR2",
+                22 => "DDR2 FB-DIMM",
                 24 => "DDR3",
                 26 => "DDR4",
+                27 => "LPDDR",
+                28 => "LPDDR2",
+                29 => "LPDDR3",
                 30 => "LPDDR4",
                 34 => "DDR5",
                 35 => "LPDDR5",

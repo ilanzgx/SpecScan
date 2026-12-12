@@ -1,7 +1,11 @@
-use std::ffi::{c_int, c_void};
+use std::collections::HashSet;
+use std::ffi::{c_int, c_void, CStr};
 use std::ptr;
 
 use libloading::Library;
+
+use crate::core::gpu::{GpuPciId, GpuReading};
+use crate::hardware::gpu::parse_gpu_pci_id;
 
 const ADL_OK: c_int = 0;
 const ADL_MAX_PATH: usize = 256;
@@ -9,6 +13,7 @@ const ADL_PMLOG_MAX_SENSORS: usize = 256;
 
 const PMLOG_CLK_GFXCLK: usize = 1;
 const PMLOG_CLK_MEMCLK: usize = 2;
+const PMLOG_CLK_SOCCLK: usize = 3;
 const PMLOG_TEMPERATURE_EDGE: usize = 8;
 const PMLOG_FAN_RPM: usize = 14;
 const PMLOG_INFO_ACTIVITY_GFX: usize = 19;
@@ -28,6 +33,20 @@ type FnAdapterInfoGet = unsafe extern "C" fn(AdlContextHandle, *mut AdapterInfo,
 type FnAdapterActiveGet = unsafe extern "C" fn(AdlContextHandle, c_int, *mut c_int) -> c_int;
 type FnNewQueryPmLogDataGet =
     unsafe extern "C" fn(AdlContextHandle, c_int, *mut AdlPmLogDataOutput) -> c_int;
+type FnMemoryInfoGet = unsafe extern "C" fn(AdlContextHandle, c_int, *mut AdlMemoryInfoX4) -> c_int;
+
+#[repr(C)]
+struct AdlMemoryInfoX4 {
+    size_bytes: i64,
+    memory_type: [u8; ADL_MAX_PATH],
+    memory_bandwidth: i64,
+    hyper_memory_size: i64,
+    invisible_memory_size: i64,
+    visible_memory_size: i64,
+    vram_vendor_revision_id: i64,
+    memory_bandwidth_x2: i64,
+    memory_bit_rate_x2: i64,
+}
 
 #[repr(C)]
 #[derive(Clone)]
@@ -103,6 +122,8 @@ extern "C" fn adl_malloc(size: c_int) -> *mut c_void {
 
 #[derive(Debug, Default, Clone)]
 pub struct AmdPmLogSample {
+    pub reading: Option<GpuReading>,
+    pub pm_log_available: bool,
     pub temp_edge_c: Option<f64>,
     pub temp_hotspot_c: Option<f64>,
     pub temp_cpu_c: Option<f64>,
@@ -117,7 +138,14 @@ pub struct AmdPmLogSample {
 pub struct AmdAdlSession {
     lib: Library,
     ctx: AdlContextHandle,
+    adapters: Vec<AdlAdapter>,
+}
+
+struct AdlAdapter {
     adapter_index: c_int,
+    pci_id: Option<GpuPciId>,
+    memory_type: Option<String>,
+    memory_vendor: Option<&'static str>,
 }
 
 impl AmdAdlSession {
@@ -152,67 +180,136 @@ impl AmdAdlSession {
             return None;
         }
 
-        let mut chosen = None;
-        for info in &infos {
-            let mut active: c_int = 0;
-            if unsafe { active_get_fn(ctx, info.adapter_index, &mut active) } == ADL_OK
-                && active != 0
-            {
-                chosen = Some(info.adapter_index);
-                break;
-            }
-        }
-
-        let Some(adapter_index) = chosen.or_else(|| infos.first().map(|i| i.adapter_index)) else {
+        let mut infos: Vec<_> = infos
+            .iter()
+            .map(|info| {
+                let mut active = 0;
+                let active = unsafe { active_get_fn(ctx, info.adapter_index, &mut active) }
+                    == ADL_OK
+                    && active != 0;
+                (active, info)
+            })
+            .collect();
+        infos.sort_by_key(|(active, _)| !active);
+        let mut seen = HashSet::new();
+        let adapters: Vec<_> = infos
+            .into_iter()
+            .filter_map(|(_, info)| {
+                let pci_id = [&info.pnp_string, &info.udid]
+                    .into_iter()
+                    .filter_map(|buffer| CStr::from_bytes_until_nul(buffer).ok()?.to_str().ok())
+                    .find_map(|value| parse_gpu_pci_id(value).map(|(id, _)| id));
+                if pci_id.is_some_and(|id| id.vendor != 0x1002) {
+                    return None;
+                }
+                let location = (info.bus_number, info.device_number, info.function_number);
+                if info.bus_number >= 0 && !seen.insert(location) {
+                    return None;
+                }
+                Some(AdlAdapter::new(&lib, ctx, info.adapter_index, pci_id))
+            })
+            .collect();
+        if adapters.is_empty() {
             destroy_ctx(&lib, ctx);
             return None;
-        };
-
-        // Verify PMLog entrypoint exists before keeping session alive.
-        if unsafe { lib.get::<FnNewQueryPmLogDataGet>(b"ADL2_New_QueryPMLogData_Get\0") }.is_err() {
-            destroy_ctx(&lib, ctx);
-            return None;
         }
 
-        log::info!("AMD ADL2 PMLog initialized on adapter index {adapter_index}");
-        Some(Self {
-            lib,
-            ctx,
-            adapter_index,
-        })
+        log::info!("AMD ADL2 initialized on {} GPU(s)", adapters.len());
+        Some(Self { lib, ctx, adapters })
     }
 
-    pub fn sample(&self) -> Option<AmdPmLogSample> {
-        let query_fn: libloading::Symbol<'_, FnNewQueryPmLogDataGet> =
-            unsafe { self.lib.get(b"ADL2_New_QueryPMLogData_Get\0").ok()? };
+    pub fn samples(&self) -> impl Iterator<Item = AmdPmLogSample> + '_ {
+        self.adapters.iter().map(|adapter| self.sample(adapter))
+    }
 
+    fn sample(&self, adapter: &AdlAdapter) -> AmdPmLogSample {
         let mut out = AdlPmLogDataOutput::default();
-        let rc = unsafe { query_fn(self.ctx, self.adapter_index, &mut out) };
-        if rc != ADL_OK {
-            log::warn!("ADL2_New_QueryPMLogData_Get returned {rc}");
-            return None;
-        }
+        // SAFETY: ADL writes the PMLog output for this adapter in the current context.
+        let available = unsafe {
+            self.lib
+                .get::<FnNewQueryPmLogDataGet>(b"ADL2_New_QueryPMLogData_Get\0")
+                .is_ok_and(|query| query(self.ctx, adapter.adapter_index, &mut out) == ADL_OK)
+        };
 
         let get = |idx: usize| -> Option<f64> {
             let s = out.sensors.get(idx)?;
-            if s.supported != 0 {
+            if available && s.supported != 0 {
                 Some(s.value as f64)
             } else {
                 None
             }
         };
 
-        Some(AmdPmLogSample {
+        let clock = |index| get(index).filter(|clock| *clock > 0.0);
+        let gfx_clock_mhz = clock(PMLOG_CLK_GFXCLK);
+        let mem_clock_mhz = clock(PMLOG_CLK_MEMCLK);
+        AmdPmLogSample {
+            reading: adapter.pci_id.map(|pci_id| GpuReading {
+                pci_id,
+                core_mhz: gfx_clock_mhz,
+                shader_soc_mhz: clock(PMLOG_CLK_SOCCLK),
+                memory_mhz: mem_clock_mhz,
+                memory_type: adapter.memory_type.clone(),
+                memory_vendor: adapter.memory_vendor,
+                memory_bus_bits: None,
+            }),
+            pm_log_available: available,
             temp_edge_c: get(PMLOG_TEMPERATURE_EDGE),
             temp_hotspot_c: get(PMLOG_TEMPERATURE_HOTSPOT),
             temp_cpu_c: get(PMLOG_TEMPERATURE_CPU),
-            gfx_clock_mhz: get(PMLOG_CLK_GFXCLK),
-            mem_clock_mhz: get(PMLOG_CLK_MEMCLK),
+            gfx_clock_mhz,
+            mem_clock_mhz,
             gfx_voltage_v: get(PMLOG_GFX_VOLTAGE).map(|mv| mv / 1000.0),
             fan_rpm: get(PMLOG_FAN_RPM),
             power_w: get(PMLOG_ASIC_POWER),
             gfx_activity_pct: get(PMLOG_INFO_ACTIVITY_GFX).map(|v| v.clamp(0.0, 100.0)),
-        })
+        }
+    }
+}
+
+impl AdlAdapter {
+    fn new(
+        lib: &Library,
+        ctx: AdlContextHandle,
+        adapter_index: c_int,
+        pci_id: Option<GpuPciId>,
+    ) -> Self {
+        let mut adapter = Self {
+            adapter_index,
+            pci_id,
+            memory_type: None,
+            memory_vendor: None,
+        };
+        // SAFETY: ADLMemoryInfoX4 is the C output of this versioned query and has only integer fields.
+        unsafe {
+            let Ok(query) = lib.get::<FnMemoryInfoGet>(b"ADL2_Adapter_MemoryInfoX4_Get\0") else {
+                return adapter;
+            };
+            let mut info: AdlMemoryInfoX4 = std::mem::zeroed();
+            if query(ctx, adapter_index, &mut info) != ADL_OK {
+                return adapter;
+            }
+            adapter.memory_type = CStr::from_bytes_until_nul(&info.memory_type)
+                .ok()
+                .and_then(|value| value.to_str().ok())
+                .map(str::trim)
+                .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("unknown"))
+                .map(str::to_owned);
+            adapter.memory_vendor = match info.vram_vendor_revision_id {
+                1 => Some("Samsung"),
+                2 => Some("Infineon"),
+                3 => Some("Elpida"),
+                4 => Some("Etron"),
+                5 => Some("Nanya"),
+                6 => Some("SK Hynix"),
+                7 => Some("Mosel"),
+                8 => Some("Winbond"),
+                9 => Some("ESMT"),
+                0xF => Some("Micron"),
+                _ => None,
+            };
+        }
+        adapter
     }
 }
 
@@ -238,7 +335,7 @@ mod tests {
     #[test]
     fn test_amd_adl_probe_does_not_crash() {
         if let Some(session) = AmdAdlSession::open() {
-            let sample = session.sample();
+            let sample = session.samples().next();
             println!("AMD ADL2 sample: {sample:?}");
         }
     }

@@ -18,12 +18,15 @@ pub struct WmiProcessor {
     pub current_clock_speed: Option<u32>,
     pub current_voltage: Option<u16>,
     pub socket_designation: Option<String>,
+    pub revision: Option<u16>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct WmiVideoController {
     pub name: Option<String>,
+    #[serde(rename = "PNPDeviceID")]
+    pub pnp_device_id: Option<String>,
     pub adapter_compatibility: Option<String>,
     pub video_processor: Option<String>,
     pub driver_version: Option<String>,

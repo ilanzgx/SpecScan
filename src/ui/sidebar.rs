@@ -41,6 +41,11 @@ pub fn render_sidebar(
         )
         .show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.add(
+                    egui::Image::new(egui::include_image!("../../assets/icons/specscan.png"))
+                        .fit_to_exact_size(egui::vec2(28.0, 28.0)),
+                );
+                ui.add_space(4.0);
                 ui.label(bold_text("SpecScan", 19.0).color(theme::TEXT_PRIMARY));
             });
             ui.add_space(10.0);
@@ -158,7 +163,7 @@ pub fn render_sidebar(
                             actions.install_update_clicked = true;
                         }
                     }
-                    UpdaterStatus::Installing => {
+                    UpdaterStatus::Installing | UpdaterStatus::Installed => {
                         ui.horizontal(|ui| {
                             ui.spinner();
                             ui.label(
