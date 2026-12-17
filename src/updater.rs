@@ -67,11 +67,12 @@ pub fn spawn_check_update(notify: impl Fn() + Send + 'static, tx: Sender<Updater
             let _ = tx.send(UpdaterStatus::Checking);
             notify();
 
-            let mut cfg = AppConfig::load();
-            cfg.last_update_check_unix = unix_now();
-            cfg.save();
-
             let result = check_latest_release(env!("CARGO_PKG_VERSION"));
+            if !matches!(result, UpdaterStatus::Error(_)) {
+                let mut cfg = AppConfig::load();
+                cfg.last_update_check_unix = unix_now();
+                cfg.save();
+            }
             let _ = tx.send(result);
             notify();
         })
